@@ -20,7 +20,8 @@ enum : fui::ActionId {
   ConfirmRemove,
   Cancel,
   Back,
-  BookTab
+  BookTab,
+  AiExplain
 };
 struct Row {
   char title[192]{}, author[128]{}, preview[320]{};
@@ -53,6 +54,7 @@ struct DetailModel {
   int page = 0, bodyPage = 0, quoteIndex = 0, quoteCount = 1;
   pagedtext::Alignment alignment = pagedtext::Alignment::Left;
   bool favorite = false;
+  bool aiEnabled = false;  // show the "AI" chip in the detail header
 };
 int detail(toybox::Screen&, const DetailModel&, pagedtext::Work&);
 void message(toybox::Screen&, const char*, bool confirm = false);

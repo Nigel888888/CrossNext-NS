@@ -15,21 +15,24 @@
 #include "util/ButtonNavigator.h"
 #include "util/Dictionary.h"
 
+namespace freeink {
+class SecureHttpClient;
+}
+
 // Paged viewer for one dictionary definition. HTML definitions are laid out
 // through the EPUB chapter parser into styled Pages; anything else (plain
 // text, or HTML too damaged to parse) is word-wrapped once on entry and each
 // page renders spans of the original string, so no per-line copies are held.
 class DictionaryDefinitionActivity final : public Activity, protected UiAppHost {
  public:
+  // Defined out-of-line in the .cpp: the class holds a unique_ptr<SecureHttpClient>,
+  // so both ctor and dtor need the forward-declared type to be complete at their
+  // point of instantiation (same pattern as PluginCatalogActivity).
   explicit DictionaryDefinitionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string headword,
                                         std::string definition, bool htmlDefinition = false,
-                                        vocabulary::CaptureNotice captureNotice = {})
-      : Activity("DictionaryDefinition", renderer, mappedInput),
-        UiAppHost(renderer),
-        headword(std::move(headword)),
-        definition(std::move(definition)),
-        htmlDefinition(htmlDefinition),
-        captureNotice(captureNotice) {}
+                                        vocabulary::CaptureNotice captureNotice = {},
+                                        std::string sentence = {}, bool aiResultCard = false);
+  ~DictionaryDefinitionActivity() override;
 
   void enableLookup(Dictionary& dictionary, const std::string& query);
   void onEnter() override;
@@ -45,6 +48,20 @@ class DictionaryDefinitionActivity final : public Activity, protected UiAppHost 
   void showOverPage(std::unique_ptr<Page>, int font, int x, int y, freeink::ui::Rect word);
 
  private:
+  // --- DeepSeek AI explain (NSReaderOS port) ---
+  void startAiExplain();
+  void performAiExplain();
+  void ensureWifiThenAi();
+  void ensureAiSession();
+  void expireAiMessage();
+  void showAiResult(const std::string& text);
+  void saveAsQuote();
+  int bodyFontId() const;
+  enum class AiPhase : uint8_t { Idle, Requested, Requesting };
+  AiPhase aiPhase = AiPhase::Idle;
+  const char* aiMessage = nullptr;
+  unsigned long aiMessageUntil = 0;
+  std::unique_ptr<freeink::SecureHttpClient> aiSession_;
   // One wrapped display line: a byte span of `definition`. Wrapping keeps
   // lines under the screen width, so uint16_t length is ample.
   struct Line {
@@ -118,4 +135,9 @@ class DictionaryDefinitionActivity final : public Activity, protected UiAppHost 
   bool noticeBrief = false, undoPending = false, undone = false;
   dictionaryui::Work chrome;
   static void noticeScreen(UiScreen&, void*);
+
+  // Context sentence captured from the reader (used as the AI cache key and
+  // prompt context). Set for AI result cards so they can save into Quotes.
+  std::string sourceSentence;
+  bool aiResultCard = false;
 };

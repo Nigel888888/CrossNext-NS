@@ -40,6 +40,7 @@ enum class SettingAction {
   ReadingFormats,
   About,
   Manga,
+  AiConfig,
 };
 
 struct SettingInfo {

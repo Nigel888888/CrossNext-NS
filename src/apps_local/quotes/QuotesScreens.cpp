@@ -90,12 +90,18 @@ void detailActions(toybox::Screen& s, const DetailModel& m) {
   const auto more = makeRect(safe.right() - 10 - kControlHeight, y, kControlHeight, kControlHeight);
   const auto favorite = makeRect(more.x - kControlHeight - 8, y, kControlHeight, kControlHeight);
   const auto settings = makeRect(favorite.x - kControlHeight - 8, y, kControlHeight, kControlHeight);
+  const auto ai = makeRect(settings.x - kControlHeight - 8, y, kControlHeight, kControlHeight);
   if (m.quoteCount > 1) {
     char position[24];
     std::snprintf(position, sizeof(position), "%d/%d", m.quoteIndex + 1, m.quoteCount);
     const int width = quotePositionWidth(m.quoteCount);
-    pixelui::text(s.target(), makeRect(settings.x - 8 - width, y, width, kControlHeight), position, pixelui::kSmall,
+    pixelui::text(s.target(), makeRect(ai.x - 8 - width, y, width, kControlHeight), position, pixelui::kSmall,
                   fui::Color::White, fui::TextAlign::Right);
+  }
+  // AI explain chip ("AI") to the left of the settings gear.
+  if (m.aiEnabled) {
+    pixelui::text(s.target(), ai.inset({0, 0, 0, 0}), "AI", pixelui::kSmall, fui::Color::White, fui::TextAlign::Center);
+    dashboard::hit(s, ai, AiExplain);
   }
   s.target().bitmap(settings.inset({8, 8, 8, 8}), fui::bitmapFromIcon(navicons::Gear32), fui::BitmapMode::Contain,
                     dashboard::paper);

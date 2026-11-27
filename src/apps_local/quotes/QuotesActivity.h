@@ -9,9 +9,15 @@
 #include "ClippingsLine.h"
 #include "QuotesCore.h"
 #include "QuotesScreens.h"
+namespace freeink {
+class SecureHttpClient;
+}
+
 class QuotesActivity final : public Activity {
  public:
-  QuotesActivity(GfxRenderer& r, MappedInputManager& i) : Activity("Quotes", r, i) {}
+  // Defined out-of-line: holds a unique_ptr<SecureHttpClient> (incomplete here).
+  QuotesActivity(GfxRenderer& r, MappedInputManager& i);
+  ~QuotesActivity() override;
   static std::unique_ptr<Activity> create(GfxRenderer&, MappedInputManager&);
   void onEnter() override;
   void onExit() override;
@@ -19,7 +25,21 @@ class QuotesActivity final : public Activity {
   void render(RenderLock&&) override;
 
  private:
-  enum class View : uint8_t { List, Detail, Confirm, Notice, TextSettings };
+  enum class View : uint8_t { List, Detail, Confirm, Notice, TextSettings, AiExplain };
+  // --- DeepSeek AI explain (NSReaderOS port) ---
+  void startAiExplain();
+  void performAiExplain();
+  void ensureWifiThenAi();
+  void ensureAiSession();
+  void expireAiMessage();
+  enum class AiPhase : uint8_t { Idle, Requested, Requesting };
+  AiPhase aiPhase = AiPhase::Idle;
+  const char* aiMessage = nullptr;
+  unsigned long aiMessageUntil = 0;
+  std::unique_ptr<freeink::SecureHttpClient> aiSession_;
+  char aiText[8192]{};
+  char aiSource[2048]{};  // sentence captured at request start (stable cache key)
+  pagedtext::Work aiWork;
   void recordQuote();
   bool readQuote(int);
   void rebuild();

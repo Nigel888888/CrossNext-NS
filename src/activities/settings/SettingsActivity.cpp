@@ -36,6 +36,7 @@
 #include "TextSettingsActivity.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/plugins/PluginCatalogActivity.h"
+#include "activities/settings/AiConfigActivity.h"
 #include "activities/util/IntervalSelectionActivity.h"
 #include "apps_local/bookorbit/BookOrbitSettingsActivity.h"
 #include "apps_local/bookprep/BookPreparationActivity.h"
@@ -106,7 +107,8 @@ int settingsGroup(const SettingInfo& s, int category) {
       s.valuePtr == &CrossPointSettings::moveFinishedToReadFolder)
     return 2;
   if (s.action == SettingAction::Bluetooth || s.action == SettingAction::Network ||
-      s.action == SettingAction::KOReaderSync || s.action == SettingAction::BookOrbit ||
+      s.action == SettingAction::KOReaderSync || s.action == SettingAction::AiConfig ||
+      s.action == SettingAction::BookOrbit ||
       s.action == SettingAction::OPDSBrowser || s.action == SettingAction::Plugins ||
       s.valuePtr == &CrossPointSettings::pluginsEnabled)
     return 3;
@@ -295,6 +297,7 @@ void SettingsActivity::rebuildSettingsLists() {
     systemSettings.push_back(SettingInfo::Action(StrId::STR_CLOCK, SettingAction::ClockSettings));
   }
   systemSettings.push_back(SettingInfo::Action(StrId::STR_KOREADER_SYNC, SettingAction::KOReaderSync));
+  systemSettings.push_back(SettingInfo::Action(StrId::STR_AI_CONFIG_TITLE, SettingAction::AiConfig));
   systemSettings.push_back(SettingInfo::Action(StrId::STR_BOOKORBIT, SettingAction::BookOrbit));
   systemSettings.push_back(SettingInfo::Action(StrId::STR_OPDS_SERVERS, SettingAction::OPDSBrowser));
   systemSettings.push_back(SettingInfo::Action(StrId::STR_CLEAR_READING_CACHE, SettingAction::ClearCache));
@@ -795,6 +798,12 @@ void SettingsActivity::toggleCurrentSetting() {
         break;
       case SettingAction::KOReaderSync:
         startActivityForResult(std::make_unique<KOReaderSettingsActivity>(renderer, mappedInput), resultHandler);
+        break;
+      case SettingAction::AiConfig:
+        if (auto activity = makeUniqueNoThrow<AiConfigActivity>(renderer, mappedInput))
+          startActivityForResult(std::move(activity), resultHandler);
+        else
+          LOG_ERR("SETTINGS", "OOM: AiConfigActivity");
         break;
       case SettingAction::BookOrbit:
         if (auto activity = makeUniqueNoThrow<bookorbit::SettingsActivity>(renderer, mappedInput))

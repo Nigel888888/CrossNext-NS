@@ -3,6 +3,8 @@
 #include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <SecureHttpClient.h>
+#include <WiFi.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -18,8 +20,19 @@
 #include "../ui/ToyboxFonts.h"
 #include "QuoteFontSizes.h"
 #include "QuotesStore.h"
+#include "activities/network/WifiSelectionActivity.h"
 #include "components/SideButtonNavigation.h"
+#include "fontIds.h"
+#include "util/AiCredentials.h"
+#include "util/AiExplainCache.h"
+#include "util/AiExplainClient.h"
+#include "util/TaskWatchdog.h"
 namespace fui = freeink::ui;
+
+namespace {
+constexpr unsigned long AI_REQUEST_DEADLINE_MS = 60000;
+constexpr unsigned long AI_MESSAGE_MS = 4000;
+}
 
 namespace {
 constexpr const char* builtinFontNames[] = {"Noto Serif", "Noto Sans", "Instrument Serif"};
@@ -64,6 +77,8 @@ std::unique_ptr<Activity> QuotesActivity::create(GfxRenderer& r, MappedInputMana
   if (!app) LOG_ERR("QUOTES", "OOM: %u bytes", unsigned(sizeof(QuotesActivity)));
   return app;
 }
+QuotesActivity::QuotesActivity(GfxRenderer& r, MappedInputManager& i) : Activity("Quotes", r, i) {}
+QuotesActivity::~QuotesActivity() { aiSession_.reset(); }
 void QuotesActivity::onEnter() {
   Activity::onEnter();
   navigation.begin(mappedInput.isPressed(MappedInputManager::Button::NavNext) ||
@@ -166,8 +181,8 @@ void QuotesActivity::rebuild() {
 void QuotesActivity::refresh(bool rebuildIndex, bool repaint) {
   if (rebuildIndex) rebuild();
   cachedCapacity = listCapacity(toybox::makeTarget(renderer).deviceContext());
-  if (!visibleCount && (view == View::Detail || view == View::Confirm)) view = View::List;
-  if (view == View::Detail || view == View::Confirm) {
+  if (!visibleCount && (view == View::Detail || view == View::Confirm || view == View::AiExplain)) view = View::List;
+  if (view == View::Detail || view == View::Confirm || view == View::AiExplain) {
     if (visibleCount && !readQuote(visible[selection])) fail();
     return;
   }
@@ -224,7 +239,7 @@ void QuotesActivity::favorite() {
   requestUpdate();
 }
 void QuotesActivity::turnText(int step) {
-  if (view != View::Detail) return;
+  if (view != View::Detail && view != View::AiExplain) return;
   const int next = std::clamp(bodyPage + step, 0, bodyPages - 1);
   if (next == bodyPage) return;
   bodyPage = next;
@@ -242,6 +257,10 @@ void QuotesActivity::turnQuote(int step) {
   requestUpdate();
 }
 void QuotesActivity::turn(int step) {
+  if (view == View::AiExplain) {
+    turnText(step);
+    return;
+  }
   if (view == View::Detail) {
     if (bodyPages > 1)
       turnText(step);
@@ -262,8 +281,11 @@ void QuotesActivity::back() {
     shelf::leave(renderer, mappedInput);
     return;
   }
-  if (view == View::Confirm || view == View::TextSettings) {
-    view = view == View::TextSettings ? textSettingsOrigin : View::Detail;
+  if (view == View::Confirm || view == View::TextSettings || view == View::AiExplain) {
+    if (view == View::AiExplain)
+      view = View::Detail;
+    else
+      view = view == View::TextSettings ? textSettingsOrigin : View::Detail;
     navigation.clear();
     interactionsReady = false;
     requestUpdate();
@@ -452,6 +474,9 @@ void QuotesActivity::route(int action, int value) {
     case quotesui::Favorite:
       if (view == View::Detail) favorite();
       break;
+    case quotesui::AiExplain:
+      if (view == View::Detail) startAiExplain();
+      break;
     case quotesui::Page:
       turn(value);
       break;
@@ -530,6 +555,20 @@ void QuotesActivity::route(int action, int value) {
   requestUpdate();
 }
 void QuotesActivity::loop() {
+  // AI explain: expire transient messages and run one network turn without a
+  // render lock so the render task can paint and its watchdog is fed.
+  if (aiPhase != AiPhase::Idle) {
+    expireAiMessage();
+    if (aiPhase == AiPhase::Requested) {
+      aiPhase = AiPhase::Requesting;
+      requestUpdate();
+      return;
+    }
+    if (aiPhase == AiPhase::Requesting) {
+      performAiExplain();
+      return;
+    }
+  }
   if (view != View::TextSettings && !options.isActive() && !navigation.capture(mappedInput, millis()))
     LOG_ERR("QUOTES", "Navigation queue full");
   RenderLock lock(RenderLock::Mode::Try);
@@ -645,7 +684,10 @@ void QuotesActivity::render(RenderLock&&) {
   auto target = toybox::makeTarget(renderer);
   pixelui::bindFonts(target, renderer);
   static_assert(readingui::kReadingFont < fui::GfxRendererTarget::FONT_SLOTS);
-  if (view == View::Detail && visibleCount && !failed) {
+  if (view == View::AiExplain && !failed) {
+    // AI answers carry Chinese text; use the CJK-capable face.
+    target.setFont(readingui::kReadingFont, NOTOSANS_18_FONT_ID);
+  } else if (view == View::Detail && visibleCount && !failed) {
     if (!quoteFontId) updateQuoteFont();
     if (!quoteGlyphsReady) {
       renderer.ensureSdCardFontReady(quoteFontId, quote.body, 0x01);
@@ -684,10 +726,33 @@ void QuotesActivity::render(RenderLock&&) {
     m.quoteCount = visibleCount;
     m.alignment = static_cast<pagedtext::Alignment>(SETTINGS.quoteTextAlignment);
     m.favorite = entries[visible[selection]].flags & quotes::kFavorite;
+    m.aiEnabled = true;  // show the "AI" chip
     bodyPages = quotesui::detail(s, m, paragraph);
     if (bodyPage >= bodyPages) {
       bodyPage = bodyPages - 1;
       requestUpdate();
+    }
+  } else if (view == View::AiExplain) {
+    quotesui::DetailModel m;
+    m.title = "AI";
+    m.author = quote.title;
+    m.body = aiText;
+    m.dateFormat = savedDateFormat;
+    m.bodyPage = bodyPage;
+    m.quoteIndex = selection;
+    m.quoteCount = visibleCount;
+    m.alignment = pagedtext::Alignment::Left;
+    m.aiEnabled = false;  // this IS the AI view
+    bodyPages = quotesui::detail(s, m, aiWork);
+    if (bodyPage >= bodyPages) {
+      bodyPage = bodyPages - 1;
+      requestUpdate();
+    }
+    if (aiMessage) {
+      // transient status (e.g. request failed) is drawn as a text footer
+      pixelui::text(s.target(), freeink::ui::makeRect(s.device().safeRect().x + 8, s.device().safeRect().bottom() - 28,
+                                                      s.device().safeRect().width - 16, 24),
+                    aiMessage, pixelui::kSmall, fui::Color::Black, fui::TextAlign::Center);
     }
   } else {
     quotesui::ListModel m;
@@ -717,4 +782,100 @@ uint32_t QuotesActivity::surfaceMeaning() const {
   return (uint32_t(view) << 28) ^ (uint32_t(options.isActive()) << 27) ^ (uint32_t(bookFavoritesOnly) << 26) ^
          (uint32_t(tab) << 24) ^ (uint32_t(oldFirst) << 23) ^ (uint32_t(bodyPage) << 16) ^ (uint32_t(listPage) << 12) ^
          uint32_t(selection) ^ (uint32_t(selectedBook) ^ uint32_t(selectedBook >> 32));
+}
+
+// ---------------------------------------------------------------------------
+// DeepSeek AI explain (NSReaderOS port) — whole-sentence explanation
+// ---------------------------------------------------------------------------
+
+void QuotesActivity::ensureAiSession() {
+  if (!aiSession_) aiSession_ = makeUniqueNoThrow<freeink::SecureHttpClient>();
+}
+
+void QuotesActivity::expireAiMessage() {
+  if (aiMessage && static_cast<long>(millis() - aiMessageUntil) >= 0) {
+    aiMessage = nullptr;
+    requestUpdate();
+  }
+}
+
+void QuotesActivity::startAiExplain() {
+  if (aiPhase != AiPhase::Idle || !visibleCount) return;
+  const char* sentence = quote.body;
+  if (!sentence || !*sentence) return;
+  std::snprintf(aiSource, sizeof(aiSource), "%s", sentence);
+  if (!AiCredentials::hasKey()) {
+    aiMessage = tr(STR_AI_NO_KEY);
+    aiMessageUntil = millis() + AI_MESSAGE_MS;
+    requestUpdate();
+    return;
+  }
+  // Cache is keyed by the whole sentence; a repeat is free and offline.
+  std::string cachedText;
+  if (AiExplainCache::get(sentence, cachedText) && !cachedText.empty()) {
+    std::snprintf(aiText, sizeof(aiText), "%s", cachedText.c_str());
+    bodyPage = 0;
+    view = View::AiExplain;
+    requestUpdate();
+    return;
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    ensureWifiThenAi();
+    return;
+  }
+  aiPhase = AiPhase::Requested;
+  requestUpdate();
+}
+
+void QuotesActivity::ensureWifiThenAi() {
+  auto wifi = makeUniqueNoThrow<WifiSelectionActivity>(renderer, mappedInput, /*autoConnect=*/true);
+  if (!wifi) {
+    aiMessage = tr(STR_AI_NO_WIFI);
+    aiMessageUntil = millis() + AI_MESSAGE_MS;
+    requestUpdate();
+    return;
+  }
+  startActivityForResult(std::move(wifi), [this](const ActivityResult& result) {
+    const auto* wr = std::get_if<WifiResult>(&result.data);
+    if (!result.isCancelled && wr && wr->connected)
+      aiPhase = AiPhase::Requested;
+    else {
+      aiMessage = tr(STR_AI_NO_WIFI);
+      aiMessageUntil = millis() + AI_MESSAGE_MS;
+    }
+    requestUpdate();
+  });
+}
+
+void QuotesActivity::performAiExplain() {
+  resetTaskWatchdogIfSubscribed();
+  ensureAiSession();
+  const unsigned long started = millis();
+  const auto keepAlive = [started]() {
+    resetTaskWatchdogIfSubscribed();
+    return millis() - started >= AI_REQUEST_DEADLINE_MS;
+  };
+  const char* sentence = aiSource[0] ? aiSource : "";
+  AiExplainClient::Result result = AiExplainClient::explainSentence(sentence, aiSession_.get(), keepAlive);
+  resetTaskWatchdogIfSubscribed();
+  aiPhase = AiPhase::Idle;
+  aiSession_.reset();
+  LOG_INF("AIC", "quote explain status=%s http=%d ms=%lu", AiExplainClient::Result::label(result.status),
+          result.httpStatus, result.elapsedMs);
+
+  if (result.status == AiExplainClient::Result::Status::Ok) {
+    AiExplainCache::put(sentence, result.text);
+    std::snprintf(aiText, sizeof(aiText), "%s", result.text.c_str());
+    bodyPage = 0;
+    view = View::AiExplain;
+    requestUpdate();
+    return;
+  }
+  if (result.status == AiExplainClient::Result::Status::NoWifi) {
+    ensureWifiThenAi();
+    return;
+  }
+  aiMessage = result.status == AiExplainClient::Result::Status::HttpError ? tr(STR_AI_HTTP_ERROR) : tr(STR_AI_FAILED);
+  aiMessageUntil = millis() + AI_MESSAGE_MS;
+  requestUpdate();
 }

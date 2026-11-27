@@ -1,0 +1,83 @@
+name: Build CrossNext AI Explain X4 Pro
+
+on:
+  push:
+    branches:
+      - ai-explain-online-build
+    paths:
+      - '.github/workflows/build-ai-x4pro.yml'
+      - 'src/**'
+      - 'lib/**'
+      - 'scripts/**'
+      - 'scripts_local/**'
+      - 'platformio.ini'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build gh_release_x4pro
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: latest
+          enable-cache: false
+
+      - name: Install PlatformIO Core and build dependencies
+        run: |
+          set -euo pipefail
+          uv pip install --system -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip
+          uv pip install --system -U "littlefs-python>=0.16.0" "fatfs-ng>=0.1.14" "pyyaml>=6.0.2" \
+            "rich-click>=1.8.6" "zopfli>=0.2.2" "intelhex>=2.3.0" "rich>=14.0.0" "urllib3<2" \
+            "cryptography>=45.0.3" "certifi>=2025.8.3" "ecdsa>=0.19.1" "bitstring>=4.3.1" \
+            "reedsolo>=1.5.3,<1.8" "esp-idf-size>=2.0.0" "esp-coredump>=1.14.0"
+
+      - name: Cache PlatformIO packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+          restore-keys: pio-${{ runner.os }}-
+
+      - name: Pin PlatformIO Core inside the platform penv
+        run: |
+          set -euo pipefail
+          pio pkg install -e gh_release_x4pro
+          uv pip install --python ~/.platformio/penv/bin/python "pioarduino==6.1.19"
+          ~/.platformio/penv/bin/pio --version
+
+      - name: Build X4 Pro app firmware
+        run: pio run -e gh_release_x4pro -j1
+
+      - name: Collect deliverables
+        run: |
+          set -euo pipefail
+          mkdir -p build-artifacts
+          cp .pio/build/gh_release_x4pro/firmware.bin build-artifacts/CrossNext-NS-AI-X4PRO-app.bin
+          cp .pio/build/gh_release_x4pro/bootloader.bin build-artifacts/bootloader.bin
+          cp .pio/build/gh_release_x4pro/partitions.bin build-artifacts/partitions.bin
+          cp .pio/build/gh_release_x4pro/firmware.elf build-artifacts/firmware.elf
+          cp .pio/build/gh_release_x4pro/firmware.map build-artifacts/firmware.map
+          cd build-artifacts
+          sha256sum CrossNext-NS-AI-X4PRO-app.bin > SHA256SUMS.txt
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CrossNext-NS-AI-X4PRO
+          path: build-artifacts/*
+          if-no-files-found: error

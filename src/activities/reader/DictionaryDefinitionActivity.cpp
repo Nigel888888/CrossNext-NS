@@ -7,6 +7,8 @@
 #include <I18n.h>
 #include <Logging.h>
 #include <SdCardFontSystem.h>
+#include <SecureHttpClient.h>
+#include <WiFi.h>
 #include <Utf8.h>
 
 #include <algorithm>
@@ -16,15 +18,41 @@
 
 #include "CrossPointSettings.h"
 #include "HapticFeedback.h"
+#include "activities/network/WifiSelectionActivity.h"
 #include "apps_local/ui/PixelMenuTheme.h"
 #include "apps_local/words/DictionaryHtml.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/AiCredentials.h"
+#include "util/AiExplainCache.h"
+#include "util/AiExplainClient.h"
+#include "clippings/ClippingsManager.h"
 #include "util/DictHtmlPages.h"
 #include "util/DictionaryLookupWord.h"
 #include "util/HtmlToPlainText.h"
+#include "util/TaskWatchdog.h"
+
+namespace {
+constexpr unsigned long AI_REQUEST_DEADLINE_MS = 60000;
+constexpr unsigned long AI_MESSAGE_MS = 4000;
+}
 
 extern SdCardFontSystem sdFontSystem;
+
+DictionaryDefinitionActivity::DictionaryDefinitionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
+                                                           std::string headword, std::string definition,
+                                                           bool htmlDefinition, vocabulary::CaptureNotice captureNotice,
+                                                           std::string sentence, bool aiResultCard)
+    : Activity("DictionaryDefinition", renderer, mappedInput),
+      UiAppHost(renderer),
+      headword(std::move(headword)),
+      definition(std::move(definition)),
+      htmlDefinition(htmlDefinition),
+      captureNotice(captureNotice),
+      sourceSentence(std::move(sentence)),
+      aiResultCard(aiResultCard) {}
+
+DictionaryDefinitionActivity::~DictionaryDefinitionActivity() = default;
 
 namespace {
 
@@ -109,6 +137,8 @@ void DictionaryDefinitionActivity::offerVocabulary(std::unique_ptr<vocabulary::C
   source = std::move(value);
   vocabulary::copy(dictionaryName, sizeof(dictionaryName), dictionary);
   vocabulary::copy(sourceLanguage, sizeof(sourceLanguage), language);
+  // Keep the reader's context sentence for the AI explain cache key/prompt.
+  if (source && source->sentence[0]) sourceSentence = source->sentence;
 }
 
 void DictionaryDefinitionActivity::showOverPage(std::unique_ptr<Page> page, int font, int x, int y,
@@ -127,8 +157,8 @@ void DictionaryDefinitionActivity::onEnter() {
   resetUi();
   app.setScreen(&DictionaryDefinitionActivity::noticeScreen, this);
   setEdgeBackEnabled(true);
-  for (auto action :
-       {dictionaryui::Back, dictionaryui::Save, dictionaryui::Previous, dictionaryui::Next, dictionaryui::Close}) {
+  for (auto action : {dictionaryui::Back, dictionaryui::Save, dictionaryui::Previous, dictionaryui::Next,
+                      dictionaryui::Close, dictionaryui::Ai}) {
     app.on(
         action,
         [](const freeink::ui::ActionEvent& event, void* p) {
@@ -142,7 +172,9 @@ void DictionaryDefinitionActivity::onEnter() {
               self.finish();
               break;
             case dictionaryui::Save:
-              if (self.captureNotice.token.valid)
+              if (self.aiResultCard)
+                self.saveAsQuote();
+              else if (self.captureNotice.token.valid)
                 self.undoPending = true;
               else if (self.source)
                 self.savePending = true;
@@ -152,6 +184,9 @@ void DictionaryDefinitionActivity::onEnter() {
               break;
             case dictionaryui::Next:
               self.turnPage(1);
+              break;
+            case dictionaryui::Ai:
+              self.startAiExplain();
               break;
           }
         },
@@ -193,6 +228,7 @@ void DictionaryDefinitionActivity::prepareDefinition() {
 
 void DictionaryDefinitionActivity::onExit() {
   Activity::onExit();
+  aiSession_.reset();  // release wolfSSL buffers before leaving
   if (auto* fcm = renderer.getFontCacheManager()) {
     fcm->releaseSdFontCaches();
   }
@@ -356,11 +392,27 @@ void DictionaryDefinitionActivity::loop() {
     navigateDefinition();
     return;
   }
+
+  // AI explain state machine: expire transient messages, then run one network
+  // turn off the render path so the busy popup paints and the watchdog is fed.
+  expireAiMessage();
+  if (aiPhase == AiPhase::Requested) {
+    aiPhase = AiPhase::Requesting;
+    requestUpdate();
+    return;
+  }
+  if (aiPhase == AiPhase::Requesting) {
+    performAiExplain();
+    return;
+  }
+
   RenderLock lock;
   const auto routed = routeTouch(mappedInput);
-  if (historyDepth == 0 && (source || captureNotice.attempted)) {
+  if (historyDepth == 0 && (aiResultCard || source || captureNotice.attempted)) {
     if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-      if (captureNotice.token.valid)
+      if (aiResultCard)
+        saveAsQuote();
+      else if (captureNotice.token.valid)
         undoPending = true;
       else if (source)
         savePending = true;
@@ -462,7 +514,8 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
   // Body: two-pass draw inside a prewarm scope (same pattern as the reader's
   // renderContents) so SD-card font glyphs load from SD in one batch instead
   // of one on-demand overflow read per character on every page turn.
-  const int fontId = definitionFontId;
+  // AI answer cards carry Chinese text: use the CJK-capable face.
+  const int fontId = bodyFontId();
   const BodyArea body = bodyArea();
   auto* fcm = renderer.getFontCacheManager();
   auto scope = fcm->createPrewarmScope();
@@ -481,13 +534,22 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
   } else {
     drawBody(fontId, body.x, body.y);
     const auto labels = mappedInput.mapLabels(tr(STR_BACK),
-                                              historyDepth                ? ""
+                                              historyDepth   ? ""
+                                              : aiResultCard ? tr(STR_QUOTES_SAVE_TO_NOTES)
                                               : captureNotice.token.valid ? tr(STR_WORDS_UNDO)
-                                              : source                    ? tr(STR_WORD_SAVE)
-                                                                          : "",
+                                              : source       ? tr(STR_WORD_SAVE)
+                                                             : "",
                                               (currentPage > 0 ? "<" : ""), (currentPage + 1 < totalPages ? ">" : ""));
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     renderUi();
+  }
+  if (aiPhase == AiPhase::Requesting) {
+    GUI.drawPopup(renderer, tr(STR_AI_EXPLAINING));
+    return;
+  }
+  if (aiMessage) {
+    GUI.drawPopup(renderer, aiMessage);
+    return;
   }
   if (lookupMessageVisible) {
     GUI.drawPopup(renderer, I18N.get(lookupMessage));
@@ -519,9 +581,12 @@ void DictionaryDefinitionActivity::noticeScreen(UiScreen& screen, void* p) {
   model.pages = self.totalPages;
   model.lookup = self.lookupDictionary != nullptr;
   model.saveLabel = self.historyDepth                ? nullptr
+                    : self.aiResultCard              ? tr(STR_QUOTES_SAVE_TO_NOTES)
                     : self.captureNotice.token.valid ? tr(STR_WORDS_UNDO)
                     : self.source                    ? tr(STR_WORD_SAVE)
                                                      : nullptr;
+  // Reader lookups get an "AI Explain" chip; the result card itself does not.
+  model.aiLabel = (!self.aiResultCard && self.historyDepth == 0) ? tr(STR_AI_EXPLAIN) : nullptr;
   if (self.readingPage) {
     model.rounded = ::chrome::lightHeader;
     dictionaryui::buildOverlay(screen, self.screenLayout(), model, self.chrome);
@@ -676,5 +741,126 @@ void DictionaryDefinitionActivity::navigateDefinition() {
   prepareDefinition();
   currentPage = std::clamp(restoredPage, 0, totalPages - 1);
   resetUi();
+  requestUpdate();
+}
+
+// ---------------------------------------------------------------------------
+// DeepSeek AI explain (NSReaderOS port)
+// ---------------------------------------------------------------------------
+
+int DictionaryDefinitionActivity::bodyFontId() const {
+  // AI answers carry Chinese text; the SD reader font may be Latin-only.
+  // NOTOSANS_18 has a CJK fallback registered at startup.
+  return aiResultCard ? NOTOSANS_18_FONT_ID : definitionFontId;
+}
+
+void DictionaryDefinitionActivity::ensureAiSession() {
+  if (!aiSession_) aiSession_ = makeUniqueNoThrow<freeink::SecureHttpClient>();
+}
+
+void DictionaryDefinitionActivity::expireAiMessage() {
+  if (aiMessage && static_cast<long>(millis() - aiMessageUntil) >= 0) {
+    aiMessage = nullptr;
+    requestUpdate();
+  }
+}
+
+void DictionaryDefinitionActivity::showAiResult(const std::string& text) {
+  // Reuse the definition card to display the three-section answer. The result
+  // card exposes only "Save to Quotes" and renders in the CJK-capable face.
+  startActivityForResultWith<DictionaryDefinitionActivity>(
+      [this](const ActivityResult&) { requestUpdate(); }, headword, text,
+      /*htmlDefinition=*/false, vocabulary::CaptureNotice{}, sourceSentence, /*aiResultCard=*/true);
+}
+
+void DictionaryDefinitionActivity::startAiExplain() {
+  if (aiPhase != AiPhase::Idle || aiResultCard) return;
+  if (!AiCredentials::hasKey()) {
+    aiMessage = tr(STR_AI_NO_KEY);
+    aiMessageUntil = millis() + AI_MESSAGE_MS;
+    requestUpdate();
+    return;
+  }
+  // Cache is keyed by the source sentence; a repeat is free and offline.
+  std::string cached;
+  if (!sourceSentence.empty() && AiExplainCache::get(sourceSentence, cached)) {
+    showAiResult(cached);
+    return;
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    ensureWifiThenAi();
+    return;
+  }
+  aiPhase = AiPhase::Requested;
+  requestUpdate();
+}
+
+void DictionaryDefinitionActivity::ensureWifiThenAi() {
+  auto wifi = makeUniqueNoThrow<WifiSelectionActivity>(renderer, mappedInput, /*autoConnect=*/true);
+  if (!wifi) {
+    aiMessage = tr(STR_AI_NO_WIFI);
+    aiMessageUntil = millis() + AI_MESSAGE_MS;
+    requestUpdate();
+    return;
+  }
+  startActivityForResult(std::move(wifi), [this](const ActivityResult& result) {
+    const auto* wr = std::get_if<WifiResult>(&result.data);
+    if (!result.isCancelled && wr && wr->connected)
+      aiPhase = AiPhase::Requested;
+    else {
+      aiMessage = tr(STR_AI_NO_WIFI);
+      aiMessageUntil = millis() + AI_MESSAGE_MS;
+    }
+    requestUpdate();
+  });
+}
+
+void DictionaryDefinitionActivity::performAiExplain() {
+  resetTaskWatchdogIfSubscribed();
+  ensureAiSession();
+  const unsigned long started = millis();
+  const auto keepAlive = [started]() {
+    resetTaskWatchdogIfSubscribed();
+    return millis() - started >= AI_REQUEST_DEADLINE_MS;
+  };
+  AiExplainClient::Result result = AiExplainClient::explain(headword, sourceSentence, aiSession_.get(), keepAlive);
+  resetTaskWatchdogIfSubscribed();
+  LOG_INF("AIC", "explain status=%s http=%d ms=%lu", AiExplainClient::Result::label(result.status), result.httpStatus,
+          result.elapsedMs);
+
+  aiPhase = AiPhase::Idle;
+  aiSession_.reset();  // free wolfSSL buffers; this card sits over a reader
+
+  if (result.status == AiExplainClient::Result::Status::Ok) {
+    if (!sourceSentence.empty()) AiExplainCache::put(sourceSentence, result.text);
+    showAiResult(result.text);
+    return;
+  }
+  if (result.status == AiExplainClient::Result::Status::NoWifi) {
+    ensureWifiThenAi();
+    return;
+  }
+  aiMessage = result.status == AiExplainClient::Result::Status::HttpError ? tr(STR_AI_HTTP_ERROR) : tr(STR_AI_FAILED);
+  aiMessageUntil = millis() + AI_MESSAGE_MS;
+  requestUpdate();
+}
+
+void DictionaryDefinitionActivity::saveAsQuote() {
+  // Store the AI answer as a clipping so the Quotes app picks it up on its
+  // next scan. The cache key (source sentence) is kept in the body so the
+  // Quotes detail view can find the explanation offline.
+  std::string body = definition;
+  if (!sourceSentence.empty() && body.find(sourceSentence) == std::string::npos) {
+    body += "\n";
+    body += sourceSentence;
+  }
+  const bool ok = ClippingsManager::saveClipping(headword, "", "", 0, body);
+  if (ok) {
+    noticeAt = millis();
+    noticeBrief = true;
+  } else {
+    aiMessage = tr(STR_WORDS_NOT_SAVED);
+    aiMessageUntil = millis() + AI_MESSAGE_MS;
+  }
   requestUpdate();
 }

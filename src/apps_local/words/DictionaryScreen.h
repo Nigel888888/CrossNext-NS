@@ -10,7 +10,7 @@
 
 namespace dictionaryui {
 namespace fui = freeink::ui;
-enum Action : fui::ActionId { Back = 1, Save, Previous, Next, Close };
+enum Action : fui::ActionId { Back = 1, Save, Previous, Next, Close, Ai };
 struct Layout {
   fui::Rect header, body, footer, panel;
 };
@@ -45,6 +45,7 @@ inline Layout overlayLayout(const fui::DeviceContext& device, const fui::Rect se
 struct Model {
   const char* word = "";
   const char* saveLabel = nullptr;
+  const char* aiLabel = nullptr;  // non-null => draw an "AI Explain" chip in the header
   int page = 1, pages = 1;
   bool lookup = false;
   bool rounded = false;
@@ -76,15 +77,23 @@ void buildOverlay(Screen& screen, const Layout& area, const Model& model, Work& 
   screen.frame().hit(close, Close, 0, fui::InputTouch);
 
   int titleRight = close.x;
+  fui::TextStyle chipStyle;
+  chipStyle.font = pixelui::kSmall;
   if (model.saveLabel) {
-    fui::TextStyle style;
-    style.font = pixelui::kSmall;
-    const int width = std::clamp(target.measureText(pixelui::kSmall, model.saveLabel, style).width + 20, 42,
+    const int width = std::clamp(target.measureText(pixelui::kSmall, model.saveLabel, chipStyle).width + 20, 42,
                                  int(area.header.width) / 2);
     const auto save = fui::makeRect(close.x - saveGap - width, area.header.y, width, area.header.height);
     pixelui::text(target, save.inset({0, 2, 0, 0}), model.saveLabel, pixelui::kSmall, textColor, fui::TextAlign::Right);
     screen.frame().hit(save, Save, 0, fui::InputTouch);
     titleRight = save.x;
+  }
+  if (model.aiLabel) {
+    const int width = std::clamp(target.measureText(pixelui::kSmall, model.aiLabel, chipStyle).width + 16, 40,
+                                 int(area.header.width) / 3);
+    const auto ai = fui::makeRect(titleRight - saveGap - width, area.header.y, width, area.header.height);
+    pixelui::text(target, ai.inset({0, 2, 0, 0}), model.aiLabel, pixelui::kSmall, textColor, fui::TextAlign::Right);
+    screen.frame().hit(ai, Ai, 0, fui::InputTouch);
+    titleRight = ai.x;
   }
   copyWordHeading(work.title, sizeof(work.title), model.word);
   fui::TextStyle heading;
@@ -110,21 +119,30 @@ void build(Screen& screen, const Model& model, Work& work) {
   text.align = fui::TextAlign::Center;
   char caption[128]{};
   if (model.saveLabel) pixelui::copyNatural(caption, sizeof(caption), model.saveLabel);
+  char aiCaption[128]{};
+  if (model.aiLabel) pixelui::copyNatural(aiCaption, sizeof(aiCaption), model.aiLabel);
   const auto safe = screen.device().safeRect();
   const int saveWidth = model.saveLabel ? screen.target().measureText(0, caption, text).width + 32 : 0;
-  header.titleReserve = saveWidth ? saveWidth + 12 : 0;
+  const int aiWidth = model.aiLabel ? screen.target().measureText(0, aiCaption, text).width + 32 : 0;
+  header.titleReserve = (saveWidth + aiWidth) ? saveWidth + aiWidth + (model.aiLabel ? 20 : 12) : 0;
   pixelui::header(screen.target(), screen.device(), header);
   screen.frame().hit(pixelui::geometry(screen.device()).back, Back, 0, fui::InputTouch);
-  if (model.saveLabel) {
-    const auto button = fui::makeRect(safe.right() - saveWidth - 12, area.header.bottom() - 60, saveWidth, 48);
+  const auto drawChip = [&](const char* label, int width, fui::ActionId action, int rightEdge) {
+    const auto button = fui::makeRect(rightEdge - width, area.header.bottom() - 60, width, 48);
     screen.target().fill(button, fui::Paint::solid(fui::Color::White));
-    const auto ink = screen.target().inkBounds(0, caption, text);
-    auto label = button;
-    label.y += (button.height - ink.height) / 2 - ink.y;
-    label.height = screen.target().lineHeight(0);
-    screen.target().text(label, caption, text);
-    screen.frame().hit(button, Save, 0, fui::InputTouch);
+    const auto ink = screen.target().inkBounds(0, label, text);
+    auto line = button;
+    line.y += (button.height - ink.height) / 2 - ink.y;
+    line.height = screen.target().lineHeight(0);
+    screen.target().text(line, label, text);
+    screen.frame().hit(button, action, 0, fui::InputTouch);
+  };
+  int chipRight = safe.right() - 12;
+  if (model.aiLabel) {
+    drawChip(aiCaption, aiWidth, Ai, chipRight);
+    chipRight -= aiWidth + 8;
   }
+  if (model.saveLabel) drawChip(caption, saveWidth, Save, chipRight);
   if (model.lookup) {
     pixelui::text(screen.target(), fui::makeRect(area.body.x, area.footer.y - 32, area.body.width, 28),
                   tr(STR_DICT_RECURSIVE_HINT), pixelui::kSmall, fui::Color::Black, fui::TextAlign::Center);
