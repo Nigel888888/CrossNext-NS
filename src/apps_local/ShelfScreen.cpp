@@ -98,6 +98,7 @@ void buildMenu(toybox::Screen& screen, const MenuModel& model) {
   const bool choosing = model.checks != nullptr;
   const auto device = screen.device();
   const auto geometry = pixelui::geometry(device);
+  char counter[32]{};
   if (model.hideHeader) {
     // Top-level Apps tab: no black status band, no title and no back arrow.
     backui::publish(false, geometry.back);
@@ -105,7 +106,6 @@ void buildMenu(toybox::Screen& screen, const MenuModel& model) {
     pixelui::Header heading;
     heading.title = model.title;
     heading.back = device.hasTouch;
-    char counter[32];
     if (model.pageCount > 1) {
       std::snprintf(counter, sizeof(counter), "%d/%d", model.page + 1, model.pageCount);
       heading.rightLabel = counter;
