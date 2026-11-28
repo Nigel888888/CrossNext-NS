@@ -247,7 +247,17 @@ void CoverGridHomeUi::draw(UiScreen& screen) {
   // banner, month calendar and a Now/Recent reading footer. The bottom tab bar
   // stays exactly as before so navigation/cover preloading are untouched.
   if (SETTINGS.homeLayout == CrossPointSettings::HOME_FRAMED) {
-    nshome::draw(renderer, body.x, body.y, body.width, body.height, *books);
+    nshome::HitAreas hits;
+    nshome::draw(renderer, body.x, body.y, body.width, body.height, *books, &hits);
+    // The custom panel paints with GfxRenderer directly, so it must register
+    // its own touch targets. Reuse SELECT with a recent-book index, which
+    // HomeActivity already routes straight to onSelectBook().
+    const auto wire = [&](const nshome::HitArea& area, int value) {
+      if (area.w > 0 && area.h > 0)
+        screen.frame().hit(fui::makeRect(area.x, area.y, area.w, area.h), SELECT, value, fui::InputTouch);
+    };
+    wire(hits.nowReading, 0);
+    for (int i = 0; i < hits.recentCount; ++i) wire(hits.recent[i], i);
     tabRect.x = body.x + 12;
     tabRect.width = body.width - 24;
     drawTabs(screen, tabRect);

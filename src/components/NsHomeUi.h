@@ -29,6 +29,44 @@ namespace nshome {
 
 inline constexpr int kInkX = 16;
 
+// A hit rectangle handed back to the host so the footer cards can be wired to
+// the existing SELECT action (value = recent-book index).
+struct HitArea {
+  int16_t x = 0, y = 0, w = 0, h = 0;
+};
+struct HitAreas {
+  HitArea nowReading{};
+  HitArea recent[4]{};
+  int recentCount = 0;
+};
+
+// GfxRenderer::drawImage() only rotates the origin corner; it never rotates the
+// bitmap bits (see the "TODO: Rotate bits" in GfxRenderer.cpp). On a Portrait
+// panel that turns a 456x150 landscape banner into a narrow vertical strip on
+// the left. Plotting each pixel through drawPixel() applies the renderer's
+// orientation transform per pixel, so the picture keeps its logical landscape
+// shape inside the portrait coordinate system. The source is 1-bit MSB-first,
+// 1 = white, 0 = ink.
+inline void drawBannerPixels(GfxRenderer& r, const uint8_t bits[], int srcW, int srcH, int boxX, int boxY, int boxW,
+                             int boxH) {
+  if (srcW <= 0 || srcH <= 0 || boxW <= 0 || boxH <= 0) return;
+  const float scale = std::min(float(boxW) / float(srcW), float(boxH) / float(srcH));
+  const int drawW = std::max(1, int(srcW * scale));
+  const int drawH = std::max(1, int(srcH * scale));
+  const int drawX = boxX + (boxW - drawW) / 2;
+  const int drawY = boxY + (boxH - drawH) / 2;
+  const int rowBytes = (srcW + 7) / 8;
+  for (int dy = 0; dy < drawH; ++dy) {
+    const int sy = std::min(srcH - 1, dy * srcH / drawH);
+    const uint8_t* row = bits + size_t(sy) * rowBytes;
+    for (int dx = 0; dx < drawW; ++dx) {
+      const int sx = std::min(srcW - 1, dx * srcW / drawW);
+      const bool white = (row[sx >> 3] >> (7 - (sx & 7))) & 1u;
+      r.drawPixel(drawX + dx, drawY + dy, !white);
+    }
+  }
+}
+
 // Read the cached "read this month" total from the goal-days cache without
 // scanning the journal or touching the network. The cache is written by the
 // reading-stats / sleep screens; when absent, the caption is simply omitted.
@@ -77,7 +115,8 @@ inline void monthReadText(char* out, size_t size, int year, int mon, int dom) {
 
 // Paint the whole three-band panel into [x, y, x+w, y+h].
 // `books` is the already-loaded recent-books vector (index 0 = current read).
-inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<RecentBook>& books) {
+inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<RecentBook>& books,
+                 HitAreas* hits = nullptr) {
   const int contentBottom = y + h;
 
   std::time_t now = std::time(nullptr);
@@ -87,9 +126,9 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   const int mon = local.tm_mon + 1;
   const int todayDom = local.tm_mday;
 
-  // ---- Band 1: wallpaper banner (456x150 source stretched to the panel) ----
+  // ---- Band 1: wallpaper banner (456x150 landscape source, plotted per pixel) ----
   const int bannerH = std::min(h * 3 / 10, HomeBanner456x150_HEIGHT * w / HomeBanner456x150_WIDTH);
-  r.drawImage(HomeBanner456x150, x, y, w, bannerH);
+  drawBannerPixels(r, HomeBanner456x150, HomeBanner456x150_WIDTH, HomeBanner456x150_HEIGHT, x, y, w, bannerH);
   r.drawRect(x, y, w, bannerH, true);
   const int capY = y + bannerH;
   char monthText[24];
@@ -153,16 +192,23 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   const int rightX = dividerX + 10;
   const int rightW = x + w - rightX;
 
+  // The built-in CJK face is noticeably taller than SMALL_FONT_ID: its label
+  // used to collide with the first row of book text. Reserve a full 38px band
+  // for the two headings so the footer reads as three clean tiers.
   r.drawText(CJK_BUILTIN_FONT_ID, x + 4, footTop + 4, tr(STR_NSHOME_NOW_READING), true);
   r.drawText(CJK_BUILTIN_FONT_ID, rightX, footTop + 4, tr(STR_NSHOME_RECENT_READ), true);
-  r.drawLine(x, footTop + 20, dividerX - 6, footTop + 20, 1, true);
-  r.drawLine(rightX, footTop + 20, x + w, footTop + 20, 1, true);
-  const int listTop = footTop + 26;
+  r.drawLine(x, footTop + 26, dividerX - 6, footTop + 26, 1, true);
+  r.drawLine(rightX, footTop + 26, x + w, footTop + 26, 1, true);
+  const int listTop = footTop + 38;
+  if (hits) {
+    hits->nowReading = {int16_t(x + 2), int16_t(listTop - 6), int16_t(std::max(0, leftW + 4)),
+                        int16_t(std::max(0, footH - 44))};
+  }
 
   if (!books.empty()) {
     const RecentBook& cur = books.front();
     const int coverW = std::min(52, leftW / 2);
-    const int coverH = std::min(footH - 30, coverW * 4 / 3);
+    const int coverH = std::min(footH - 44, coverW * 4 / 3);
     const int coverX = x + 4;
     const int coverY = listTop;
     r.drawRect(coverX, coverY, coverW, coverH, true);
@@ -187,10 +233,15 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   }
 
   const int rows = std::min<int>(4, static_cast<int>(books.size()));
-  const int rowH2 = std::max(18, (footH - 30) / 4);
+  const int rowH2 = std::max(18, (footH - 42) / 4);
   for (int i = 0; i < rows; ++i) {
     const RecentBook& b = books[i];
     const int ry = listTop + i * rowH2;
+    if (hits && i < 4) {
+      hits->recent[i] = {int16_t(rightX - 2), int16_t(ry - 2), int16_t(std::max(0, rightW + 4)),
+                         int16_t(std::max(0, rowH2 - 2))};
+      hits->recentCount = i + 1;
+    }
     char title[34];
     std::snprintf(title, sizeof(title), "%s", b.title.c_str());
     r.drawText(SMALL_FONT_ID, rightX, ry, title, true);

@@ -42,6 +42,7 @@
 #include "components/icons/search32.h"
 #include "fontIds.h"
 #include "util/BookCacheUtils.h"
+#include "util/BookProgress.h"
 
 namespace fui = freeink::ui;
 
@@ -85,7 +86,10 @@ void LibraryListActivity::onEnter() {
   entryStartedAt = millis();
   // Register the shell before any index, pruning, or cover I/O.
   RenderLock lock(*this);
-  view = View::Home;
+  // NSReaderOS / NeuInk build: Library opens straight onto the 3x3 recent
+  // cover grid. The old BookOrbit landing page is not used -- its cards had
+  // no working touch routing on this device and its stat labels overlapped.
+  view = View::Books;
   homeNav.reset();
   homeCountsReady = false;
   homeCardTotal = 0;
@@ -93,6 +97,11 @@ void LibraryListActivity::onEnter() {
   activeTabIndex = 0;
   descendingTabs = SETTINGS.librarySortDirections & 1u;
   sortOrder = descendingTabs & 1 ? library::SortOrder::RecentDesc : library::SortOrder::RecentAsc;
+  // Pin the recent grid so the landing screen is a tappable cover shelf.
+  if (recentViewSetting() != 1) {
+    recentViewSetting() = 1;
+    SETTINGS.saveToFile();
+  }
   UiTabListActivity::onEnter();
   app.on(ACTION_SEARCH, &LibraryListActivity::searchActionTrampoline, this);
   app.on(ACTION_REBUILD, &LibraryListActivity::rebuildActionTrampoline, this);
@@ -140,7 +149,7 @@ void LibraryListActivity::onEnter() {
   gridFileName.reserve(256);
 
   restoreResidentLibrary();
-  if (!libraryReady() && !gridView()) initializeLibrary();
+  if (!libraryReady()) initializeLibrary();
 
   lockNextConfirmRelease = mappedInput.isPressed(MappedInputManager::Button::Confirm);
   requestUpdate(true);
@@ -1992,8 +2001,17 @@ void LibraryListActivity::buildGrid(UiScreen& screen) {
   gridPreparedCoverHeight =
       libraryui::preparationCoverHeight(screen.device(), facetFilter.active(), libraryui::kFooterHeight);
   const int pages = std::max(1, (count + pageSize - 1) / pageSize);
-  pageui::build(screen, grid.pager, first / pageSize + 1, pages, ACTION_GRID_PAGE, first / pageSize, ACTION_GRID_PAGE,
-                first / pageSize + 2, pixelui::kSmall, 48);
+  // NeuInk pager: page arrows on the top half, a quiet "N files" line below.
+  const auto pagerTop = fui::makeRect(grid.pager.x, grid.pager.y, grid.pager.width, 28);
+  pageui::build(screen, pagerTop, first / pageSize + 1, pages, ACTION_GRID_PAGE, first / pageSize, ACTION_GRID_PAGE,
+                first / pageSize + 2, pixelui::kSmall, 28);
+  char filesText[40];
+  std::snprintf(filesText, sizeof(filesText), tr(STR_LIBRARY_FILES), static_cast<unsigned>(count));
+  fui::TextStyle filesStyle;
+  filesStyle.font = pixelui::kSmall;
+  filesStyle.maxLines = 1;
+  filesStyle.align = fui::TextAlign::Center;
+  screen.target().text(fui::makeRect(grid.pager.x, grid.pager.y + 28, grid.pager.width, 20), filesText, filesStyle);
   nav.top = first;
   nav.visibleRows = nav.drawnRows = pageSize;
   nav.drawnCount = count;
@@ -2440,8 +2458,28 @@ void LibraryListActivity::buildScreen(UiScreen& screen) {
   pixelui::begin(
       screen, (gridView() ? 0 : libraryui::kFooterHeight) + (mappedInput.hasTouch() ? 0 : metrics.buttonHintsHeight));
 
-  libraryui::filterTabs(screen, activeTabIndex, ACTION_TAB, ACTION_VIEW,
-                        activeTabIndex == 0 ? isDescending(sortOrder) : bool(descendingTabs & 2));
+  if (view == View::Books && gridView()) {
+    // NeuInk-style landing: a single "Sort By: Recently Opened" pill replaces
+    // the three CrossNext tabs. The label opens the sort picker and the arrow
+    // on the right flips the direction, both through the existing ACTION_VIEW.
+    libraryui::sortBar(screen, tr(STR_LIBRARY_RECENTLY_OPENED), ACTION_VIEW, isDescending(sortOrder), false);
+    const auto& recents = RECENT_BOOKS.getBooks();
+    if (!recents.empty()) {
+      char caption[192];
+      const int pct = loadBookProgress(recents.front().path);
+      if (pct >= 0)
+        std::snprintf(caption, sizeof(caption), "%s · %d%%", recents.front().title.c_str(), pct);
+      else
+        std::snprintf(caption, sizeof(caption), "%s", recents.front().title.c_str());
+      fui::TextStyle style;
+      style.font = 3;
+      style.maxLines = 1;
+      screen.target().text(screen.takeTop(26, 6), caption, style);
+    }
+  } else {
+    libraryui::filterTabs(screen, activeTabIndex, ACTION_TAB, ACTION_VIEW,
+                          activeTabIndex == 0 ? isDescending(sortOrder) : bool(descendingTabs & 2));
+  }
   if (view == View::Categories || view == View::Facets) {
     buildFilterRows(screen);
     return;
