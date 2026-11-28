@@ -68,9 +68,10 @@ class LibraryListActivity final : public UiTabListActivity {
   static constexpr freeink::ui::ActionId ACTION_REBUILD = ACTION_SEARCH + 1;
   static constexpr freeink::ui::ActionId ACTION_BACK = ACTION_REBUILD + 1;
   static constexpr freeink::ui::ActionId ACTION_VIEW = ACTION_BACK + 1;
-  enum class View : uint8_t { Books, Settings, Categories, Facets };
-  View view = View::Books;
-  View settingsReturn = View::Books;
+  static constexpr freeink::ui::ActionId ACTION_HOME_CARD = ACTION_VIEW + 1;
+  enum class View : uint8_t { Home, Books, Settings, Categories, Facets };
+  View view = View::Home;
+  View settingsReturn = View::Home;
   bool preferencesChanged = false;
   freeink::ui::ListNav preferencesNav;
   freeink::ui::ListItem preferenceItems[int(libraryui::Preference::Count)]{};
@@ -161,6 +162,18 @@ class LibraryListActivity final : public UiTabListActivity {
 
   // Screen building
   void buildHeader(UiScreen& screen);
+  // BookOrbit-style landing view (Discover / Recently added / stat cards).
+  void buildHome(UiScreen& screen);
+  void homeCardAction(int value);
+  bool openHomeSlot(int slot);
+  bool homeSlotInfo(int slot, std::string& path, std::string& title);
+  int countFacet(library::Facet facet);
+  freeink::ui::ListNav homeNav;
+  uint16_t homeAuthorCount = 0, homeSeriesCount = 0, homeCatalogCount = 0;
+  uint64_t homeCardFree = 0, homeCardTotal = 0;
+  bool homeCountsReady = false;
+  static constexpr int kHomeCoversPerRow = 4;
+  static constexpr int kHomeSlots = 8;  // Discover 4 + Recently added 4
   // Materializes ListItems and their strings for the visible window only.
   void buildRows(UiScreen& screen);
   void buildGrid(UiScreen& screen);

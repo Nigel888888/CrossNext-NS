@@ -14,6 +14,7 @@
 #include <PaintClock.h>
 #include <Utf8.h>
 #include <Xtc.h>
+#include <SDCardManager.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -27,6 +28,7 @@
 #include "activities/util/KeyboardEntryActivity.h"
 #include "apps_local/home/CoverSceneCache.h"
 #include "apps_local/library/CollectionActions.h"
+#include "apps_local/library/CollectionStore.h"
 #include "apps_local/library/CollectionsActivity.h"
 #include "apps_local/library/LibraryEntryBackdrop.h"
 #include "apps_local/library/LibraryFinishedBooks.h"
@@ -83,6 +85,11 @@ void LibraryListActivity::onEnter() {
   entryStartedAt = millis();
   // Register the shell before any index, pruning, or cover I/O.
   RenderLock lock(*this);
+  view = View::Home;
+  homeNav.reset();
+  homeCountsReady = false;
+  homeCardTotal = 0;
+  homeCardFree = 0;
   activeTabIndex = 0;
   descendingTabs = SETTINGS.librarySortDirections & 1u;
   sortOrder = descendingTabs & 1 ? library::SortOrder::RecentDesc : library::SortOrder::RecentAsc;
@@ -121,6 +128,12 @@ void LibraryListActivity::onEnter() {
         if (target >= 0 && target < self->listCount()) self->moveRingTo(target + 1);
       },
       this);
+  app.on(ACTION_HOME_CARD,
+        [](const fui::ActionEvent& event, void* context) {
+          auto* self = static_cast<LibraryListActivity*>(context);
+          self->homeCardAction(event.value);
+        },
+        this);
   ensureGridBuffer();
   pendingCover.reserve(520);
   gridPath.reserve(520);
@@ -350,7 +363,12 @@ void LibraryListActivity::openBookByPath(const std::string& path) {
 }
 
 void LibraryListActivity::activateIndex(const int index) {
-  if (!libraryReady() || (gridView() && coverPresentation != CoverPresentation::Complete)) return;
+  if (!libraryReady()) return;
+  if (view == View::Home) {
+    if (index >= 0 && index < kHomeSlots + 4) homeCardAction(index);
+    return;
+  }
+  if (gridView() && coverPresentation != CoverPresentation::Complete) return;
   if (view == View::Categories) {
     static constexpr library::Facet facets[] = {library::Facet::Genre, library::Facet::Series,
                                                 library::Facet::AuthorFirst, library::Facet::Author,
@@ -490,6 +508,7 @@ void LibraryListActivity::promptRebuildIndex() {
 
 void LibraryListActivity::resetAfterRebuild() {
   degraded = index.isOpen() && index.ranksDegraded();
+  homeCountsReady = false;
   // Sort positions, group starts, and pinned rows all point into the old order.
   resolvePinned();
   if (view == View::Facets) {
@@ -633,6 +652,7 @@ libraryui::Preferences LibraryListActivity::preferences() const {
           SETTINGS.libraryDisplay, SETTINGS.libraryFileTypes};
 }
 fui::ListNav& LibraryListActivity::activeNav() {
+  if (view == View::Home) return homeNav;
   return view != View::Books ? preferencesNav : UiTabListActivity::activeNav();
 }
 void LibraryListActivity::onRowAction(const fui::ActionEvent& event) {
@@ -1035,7 +1055,8 @@ int LibraryListActivity::bookRowCount() const {
 }
 
 int LibraryListActivity::listCount() const {
-  return view == View::Categories ? 5
+  return view == View::Home      ? kHomeSlots + 4
+         : view == View::Categories ? 5
          : view == View::Facets   ? facetCount
          : view == View::Settings ? int(libraryui::Preference::Count)
          : groupsCollapsed        ? static_cast<int>(groupCount)
@@ -1299,6 +1320,10 @@ void LibraryListActivity::applyFilter() {
 // leave for home.
 void LibraryListActivity::handleBackAction() {
   if (!libraryReady()) {
+    onGoHome();
+    return;
+  }
+  if (view == View::Home) {
     onGoHome();
     return;
   }
@@ -2171,6 +2196,232 @@ void LibraryListActivity::buildHeader(UiScreen& screen) {
                     gridView(), 0);
 }
 
+bool LibraryListActivity::homeSlotInfo(int slot, std::string& path, std::string& title) {
+  path.clear();
+  title.clear();
+  if (slot < 0 || slot >= kHomeSlots) return false;
+
+  if (index.isOpen()) {
+    const int total = index.bookCount();
+    if (slot < total) {
+      const uint16_t ordinal = index.ordinalForRow(library::SortOrder::DateAddedDesc, static_cast<uint16_t>(slot));
+      library::ClixRecord record{};
+      if (ordinal != 0xffff && index.readRecord(ordinal, record) && index.readPath(record, path)) {
+        index.readTitle(record, title);
+        if (title.empty()) {
+          const auto slash = path.find_last_of("/\\");
+          title = slash == std::string::npos ? path : path.substr(slash + 1);
+        }
+        return true;
+      }
+    }
+  }
+
+  const auto& books = RECENT_BOOKS.getBooks();
+  if (slot < static_cast<int>(books.size())) {
+    path = books[static_cast<size_t>(slot)].path;
+    title = books[static_cast<size_t>(slot)].title;
+    if (title.empty()) title = path;
+    return !path.empty();
+  }
+  path.clear();
+  title.clear();
+  return false;
+}
+
+int LibraryListActivity::countFacet(library::Facet facet) {
+  if (!index.isOpen()) return 0;
+  const int total = index.bookCount();
+  if (total <= 0) return 0;
+  const auto order = library::facetOrder(facet);
+  std::string value;
+  std::string folded;
+  std::string previous;
+  value.reserve(160);
+  folded.reserve(160);
+  previous.reserve(160);
+  int count = 0;
+  bool first = true;
+  for (int row = 0; row < total; ++row) {
+    if ((row & 63) == 0) delay(1);
+    const uint16_t ordinal = index.ordinalForRow(order, static_cast<uint16_t>(row));
+    library::ClixRecord record{};
+    if (ordinal == 0xffff || !index.readRecord(ordinal, record) || !library::readFacet(index, record, facet, value))
+      continue;
+    library::foldInto(value, folded);
+    if (first || folded != previous) {
+      ++count;
+      previous = folded;
+      first = false;
+    }
+  }
+  return count;
+}
+
+bool LibraryListActivity::openHomeSlot(int slot) {
+  std::string path;
+  std::string title;
+  if (!homeSlotInfo(slot, path, title) || path.empty()) return false;
+  RenderLock lock;
+  app.clearTapFlash();
+  closeIndex();
+  onSelectBook(path);
+  return true;
+}
+
+void LibraryListActivity::homeCardAction(int value) {
+  app.clearTapFlash();
+  if (value >= 0 && value < kHomeSlots) {
+    openHomeSlot(value);
+    return;
+  }
+  if (value == 8) {
+    RenderLock lock(*this);
+    closeRouting();
+    facetChoices.deactivate();
+    facetFilter = {};
+    query.clear();
+    headerSearchTitle.clear();
+    groupsCollapsed = false;
+    activeTabIndex = 0;
+    sortOrder = library::SortOrder::DateAddedDesc;
+    view = View::Books;
+    applyFilter();
+    activeNav().reset();
+    resetUi();
+    requestUpdate();
+    return;
+  }
+  if (value == 9) {
+    if (index.isOpen()) openFacetPicker(library::Facet::Author);
+    return;
+  }
+  if (value == 10) {
+    if (index.isOpen()) openFacetPicker(library::Facet::Series);
+    return;
+  }
+  if (value == 11) {
+    showPreferences();
+    return;
+  }
+}
+
+void LibraryListActivity::buildHome(UiScreen& screen) {
+  const auto ink = fui::Paint::solid(fui::Color::Black);
+  const auto paper = fui::Paint::solid(fui::Color::White);
+
+  if (!homeCountsReady && index.isOpen()) {
+    homeCatalogCount = static_cast<uint16_t>(std::min<int>(index.bookCount(), 0xffff));
+    homeAuthorCount = static_cast<uint16_t>(std::min<int>(countFacet(library::Facet::Author), 0xffff));
+    homeSeriesCount = static_cast<uint16_t>(std::min<int>(countFacet(library::Facet::Series), 0xffff));
+    homeCountsReady = true;
+  }
+  if (homeCardTotal == 0 && SdMan.ready()) {
+    homeCardTotal = SdMan.sdTotalBytes();
+    SdMan.sdFreeBytes(homeCardFree);
+  }
+
+  const auto body = screen.body();
+  const int gap = 6;
+  const int coverHeight = screen.device().height > screen.device().width ? 146 : 118;
+  const int cellWidth = std::max(48, (body.width - gap * (kHomeCoversPerRow - 1)) / kHomeCoversPerRow);
+
+  fui::TextStyle section;
+  section.font = 4;
+  section.maxLines = 1;
+  section.bold = true;
+
+  const auto drawCover = [&](fui::Rect cell, int slot) {
+    screen.target().stroke(cell, ink, pixelui::kBorder);
+    std::string path;
+    std::string title;
+    homeSlotInfo(slot, path, title);
+
+    const auto art = cell.inset(fui::Insets{pixelui::kBorder, pixelui::kBorder, pixelui::kBorder, 28});
+    bool drawn = false;
+    if (!path.empty() && (FsHelpers::hasEpubExtension(path) || FsHelpers::hasXtcExtension(path)) && art.height > 8) {
+      char thumb[160];
+      const int heights[] = {art.height,
+                             libraryui::preparationCoverHeight(screen.device(), false, libraryui::kFooterHeight)};
+      gridCoverBitmap.setMemorySource(nullptr, 0);
+      for (const int cachedHeight : heights) {
+        std::snprintf(thumb, sizeof(thumb), "/.crosspoint/%s_%lu/thumb_%s%d.bmp",
+                      FsHelpers::hasXtcExtension(path) ? "xtc" : "epub",
+                      static_cast<unsigned long>(std::hash<std::string>{}(path)),
+                      FsHelpers::hasXtcExtension(path) && SETTINGS.xtcCoverRotation ? "ccw3_" : "", cachedHeight);
+        if (!Storage.openFileForRead("LIB", thumb, gridCoverFile)) continue;
+        if (gridCoverBitmap.parseHeaders() == BmpReaderError::Ok)
+          drawn = GUI.drawCoverThumbFill(renderer, gridCoverBitmap, Rect{art.x, art.y, art.width, art.height});
+        gridCoverFile.close();
+        if (drawn) break;
+      }
+    }
+    if (!drawn) GUI.drawCoverPlaceholder(renderer, Rect{art.x, art.y, art.width, art.height});
+
+    const auto strip = fui::makeRect(cell.x + pixelui::kBorder, cell.bottom() - 27, cell.width - 2 * pixelui::kBorder,
+                                     25);
+    screen.target().fill(strip, paper);
+    pixelui::copyCaps(pixelTitle, sizeof(pixelTitle), title.empty() ? "—" : title.c_str());
+    fui::TextStyle caption;
+    caption.font = pixelui::kSmall;
+    caption.maxLines = 1;
+    caption.align = fui::TextAlign::Center;
+    pixelui::fitLabel(screen.target(), pixelTitle, strip.width - 6, caption);
+    screen.target().text(strip, pixelTitle, caption);
+    screen.frame().hit(cell, ACTION_HOME_CARD, slot, fui::InputTouch);
+  };
+
+  const auto titleBand = screen.takeTop(30, 2);
+  screen.target().text(titleBand, tr(STR_LIBRARY_HOME_DISCOVER), section);
+  const auto discoverRow = screen.takeTop(coverHeight, 8);
+  for (int n = 0; n < kHomeCoversPerRow; ++n) {
+    const auto cell = fui::makeRect(discoverRow.x + n * (cellWidth + gap), discoverRow.y, cellWidth, discoverRow.height);
+    drawCover(cell, n);
+  }
+
+  const auto recentTitle = screen.takeTop(30, 8);
+  screen.target().text(recentTitle, tr(STR_LIBRARY_HOME_RECENT_ADDED), section);
+  const auto recentRow = screen.takeTop(coverHeight, 8);
+  for (int n = 0; n < kHomeCoversPerRow; ++n) {
+    const auto cell = fui::makeRect(recentRow.x + n * (cellWidth + gap), recentRow.y, cellWidth, recentRow.height);
+    drawCover(cell, kHomeCoversPerRow + n);
+  }
+
+  const auto browseTitle = screen.takeTop(28, 10);
+  screen.target().text(browseTitle, tr(STR_LIBRARY_HOME_BROWSE), section);
+
+  char catalogValue[64], authorValue[64], seriesValue[64], storageValue[64];
+  std::snprintf(catalogValue, sizeof(catalogValue), tr(STR_LIBRARY_HOME_BOOKS), unsigned(homeCatalogCount));
+  std::snprintf(authorValue, sizeof(authorValue), tr(STR_LIBRARY_HOME_ITEMS), unsigned(homeAuthorCount));
+  std::snprintf(seriesValue, sizeof(seriesValue), tr(STR_LIBRARY_HOME_ITEMS), unsigned(homeSeriesCount));
+  std::snprintf(storageValue, sizeof(storageValue), tr(STR_LIBRARY_HOME_FREE),
+                static_cast<unsigned>(homeCardFree / (1024ULL * 1024ULL)));
+
+  const char* labels[4] = {tr(STR_LIBRARY_HOME_CATALOG), tr(STR_LIBRARY_HOME_AUTHORS), tr(STR_LIBRARY_HOME_SERIES),
+                           tr(STR_LIBRARY_HOME_ON_CARD)};
+  const char* values[4] = {catalogValue, authorValue, seriesValue, storageValue};
+  const auto drawStat = [&](fui::Rect cell, int index) {
+    screen.target().stroke(cell, ink, pixelui::kBorder);
+    fui::TextStyle labelStyle;
+    labelStyle.font = 4;
+    labelStyle.maxLines = 1;
+    labelStyle.bold = true;
+    screen.target().text(cell.inset(fui::Insets{8, 4, 8, 26}), labels[index], labelStyle);
+    fui::TextStyle valueStyle;
+    valueStyle.font = 3;
+    valueStyle.maxLines = 1;
+    screen.target().text(cell.inset(fui::Insets{8, 28, 8, 4}), values[index], valueStyle);
+    screen.frame().hit(cell, ACTION_HOME_CARD, 8 + index, fui::InputTouch);
+  };
+  const int statWidth = (body.width - gap) / 2;
+  for (int row = 0; row < 2; ++row) {
+    const auto band = screen.takeTop(52, 6);
+    if (band.height <= 0) break;
+    drawStat(fui::makeRect(band.x, band.y, statWidth, band.height), row * 2);
+    drawStat(fui::makeRect(band.x + statWidth + gap, band.y, band.width - statWidth - gap, band.height), row * 2 + 1);
+  }
+}
+
 void LibraryListActivity::buildScreen(UiScreen& screen) {
   if (!libraryReady()) {
     pixelui::FontScope fonts(uiTarget, renderer, I18N.getLanguage() != Language::EN);
@@ -2187,6 +2438,14 @@ void LibraryListActivity::buildScreen(UiScreen& screen) {
   }
   if (view == View::Settings) {
     buildPreferences(screen);
+    return;
+  }
+  if (view == View::Home) {
+    const auto& metrics = UITheme::getInstance().getMetrics();
+    pixelui::FontScope fonts(uiTarget, renderer, I18N.getLanguage() != Language::EN);
+    buildHeader(screen);
+    pixelui::begin(screen, mappedInput.hasTouch() ? 0 : metrics.buttonHintsHeight);
+    buildHome(screen);
     return;
   }
   const auto& metrics = UITheme::getInstance().getMetrics();
@@ -2241,6 +2500,7 @@ void LibraryListActivity::buildScreen(UiScreen& screen) {
 
 const char* LibraryListActivity::headerTitle() const {
   if (view == View::Settings) return tr(STR_LIBRARY_SETTINGS);
+  if (view == View::Home) return tr(STR_LIBRARY);
   if (!headerSearchTitle.empty()) return headerSearchTitle.c_str();
   return degraded ? tr(STR_LIBRARY_TITLE_UNSORTED) : tr(STR_LIBRARY);
 }
@@ -2288,6 +2548,7 @@ void LibraryListActivity::render(RenderLock&& lock) {
 }
 
 bool LibraryListActivity::presentationComplete() const {
+  if (view == View::Home) return libraryReady();
   return libraryReady() && (!gridView() || bookRowCount() == 0 || coverPresentation == CoverPresentation::Complete);
 }
 
