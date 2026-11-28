@@ -2310,16 +2310,14 @@ void LibraryListActivity::buildHome(UiScreen& screen) {
   const auto ink = fui::Paint::solid(fui::Color::Black);
   const auto paper = fui::Paint::solid(fui::Color::White);
 
-  if (!homeCountsReady && index.isOpen()) {
-    homeCatalogCount = static_cast<uint16_t>(std::min<int>(index.bookCount(), 0xffff));
-    homeAuthorCount = static_cast<uint16_t>(std::min<int>(countFacet(library::Facet::Author), 0xffff));
-    homeSeriesCount = static_cast<uint16_t>(std::min<int>(countFacet(library::Facet::Series), 0xffff));
-    homeCountsReady = true;
-  }
-  if (homeCardTotal == 0 && SdMan.ready()) {
-    homeCardTotal = SdMan.sdTotalBytes();
-    SdMan.sdFreeBytes(homeCardFree);
-  }
+  // Keep the landing view strictly paint-only. Counting facets walks the whole
+  // index and sdFreeBytes() walks the FAT; both were measured as entry stalls.
+  // Book count is O(1) from the index header; the remaining cards are links.
+  homeCatalogCount = index.isOpen() ? static_cast<uint16_t>(std::min<int>(index.bookCount(), 0xffff)) : 0;
+  homeAuthorCount = 0;
+  homeSeriesCount = 0;
+  homeCardFree = 0;
+  homeCardTotal = 0;
 
   const auto body = screen.body();
   const int gap = 6;
@@ -2337,26 +2335,11 @@ void LibraryListActivity::buildHome(UiScreen& screen) {
     std::string title;
     homeSlotInfo(slot, path, title);
 
+    // No synchronous SD/BMP work on the landing frame. Covers are painted by
+    // the existing grid view; this fast overview uses a placeholder + title.
+    (void)path;
     const auto art = cell.inset(fui::Insets{pixelui::kBorder, pixelui::kBorder, pixelui::kBorder, 28});
-    bool drawn = false;
-    if (!path.empty() && (FsHelpers::hasEpubExtension(path) || FsHelpers::hasXtcExtension(path)) && art.height > 8) {
-      char thumb[160];
-      const int heights[] = {art.height,
-                             libraryui::preparationCoverHeight(screen.device(), false, libraryui::kFooterHeight)};
-      gridCoverBitmap.setMemorySource(nullptr, 0);
-      for (const int cachedHeight : heights) {
-        std::snprintf(thumb, sizeof(thumb), "/.crosspoint/%s_%lu/thumb_%s%d.bmp",
-                      FsHelpers::hasXtcExtension(path) ? "xtc" : "epub",
-                      static_cast<unsigned long>(std::hash<std::string>{}(path)),
-                      FsHelpers::hasXtcExtension(path) && SETTINGS.xtcCoverRotation ? "ccw3_" : "", cachedHeight);
-        if (!Storage.openFileForRead("LIB", thumb, gridCoverFile)) continue;
-        if (gridCoverBitmap.parseHeaders() == BmpReaderError::Ok)
-          drawn = GUI.drawCoverThumbFill(renderer, gridCoverBitmap, Rect{art.x, art.y, art.width, art.height});
-        gridCoverFile.close();
-        if (drawn) break;
-      }
-    }
-    if (!drawn) GUI.drawCoverPlaceholder(renderer, Rect{art.x, art.y, art.width, art.height});
+    GUI.drawCoverPlaceholder(renderer, Rect{art.x, art.y, art.width, art.height});
 
     const auto strip = fui::makeRect(cell.x + pixelui::kBorder, cell.bottom() - 27, cell.width - 2 * pixelui::kBorder,
                                      25);

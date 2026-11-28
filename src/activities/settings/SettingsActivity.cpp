@@ -489,7 +489,7 @@ void SettingsActivity::closeManga() {
 }
 
 void SettingsActivity::showCategoryHome() {
-  static_assert(settingsui::homeCount == categoryCount + 1);
+  static_assert(settingsui::homeCount == categoryCount);
   categoryHome = true;
   settingsCount = settingsui::homeCount;
   currentSettings = &displaySettings;
@@ -518,23 +518,8 @@ void SettingsActivity::onTabAction(const int index) {
 void SettingsActivity::activateIndex(const int index) {
   if (optionPopup.isActive()) return;
   if (categoryHome) {
-    if (index == categoryCount) {
-      settingsSavePending = true;
-      auto next = makeUniqueNoThrow<PresentationSettingsActivity>(renderer, mappedInput,
-                                                                  PresentationSettingsActivity::Kind::Theme);
-      if (next)
-        startActivityForResult(std::move(next), [this](const ActivityResult&) {
-          RenderLock lock(*this);
-          const auto navigation = activeNav();
-          showCategoryHome();
-          activeNav() = navigation;
-          resetUi();
-          requestUpdate();
-        });
-      else
-        LOG_ERR("SETTINGS", "OOM: appearance settings");
-      return;
-    }
+    // The original CrossNext Appearance destination is removed in NSReaderOS:
+    // the custom Home renderer is fixed and has no user-switchable theme page.
     app.clearTapFlash();
     selectCategory(index);
     activeNav().selected = 0;

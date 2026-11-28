@@ -35,7 +35,11 @@ void UITheme::reload() {
 bool UITheme::supportsCoverGrid() { return HalMemory::getPsramHeap().totalBytes > 0; }
 
 bool UITheme::hasCoverGridHome() {
+  // The NSReaderOS custom home is drawn by CoverGridHomeUi on HOME_FRAMED.
+  // Devices whose saved uiTheme is LYRA must still get that component,
+  // otherwise HomeActivity falls back to HomeDashboardUi (CrossNext stock home).
   return (SETTINGS.uiTheme == CrossPointSettings::COVER_GRID ||
+          SETTINGS.homeLayout == CrossPointSettings::HOME_FRAMED ||
           SETTINGS.homeLayout == CrossPointSettings::HOME_LICORICE) &&
          supportsCoverGrid();
 }

@@ -132,7 +132,7 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   doc["readingFormats"] = readingFormats;
   doc["homeLayout"] = homeLayout;
   doc["homeCoverLoadingMask"] = homeCoverLoadingMask;
-  doc["homeLayoutVersion"] = 3;
+  doc["homeLayoutVersion"] = 4;
   doc["interfaceThemeStyle"] = interfaceThemeStyle;
   doc["interfaceHeaderColor"] = interfaceHeaderColor;
   auto themeOverrides = doc["interfaceThemeOverrides"].to<JsonArray>();
@@ -384,10 +384,15 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc) {
   // NSReaderOS build: force the redesigned framed home on every boot. Older
   // devices may have a saved Carousel/Bookshelf layout that would otherwise
   // bypass the new NSReaderOS drawing branch entirely.
-  if (uint8_t(doc["homeLayout"] | HOME_FRAMED) != HOME_FRAMED || (doc["homeLayoutVersion"] | 0) < 3) {
+  if (uint8_t(doc["homeLayout"] | HOME_FRAMED) != HOME_FRAMED || (doc["homeLayoutVersion"] | 0) < 4) {
     needsResave = true;
   }
   homeLayout = HOME_FRAMED;
+  // NSReaderOS build: force the cover-grid renderer to own Home. Leaving the
+  // saved LYRA/CLASSIC uiTheme in place can still route first paint through the
+  // stock dashboard before the home component is created.
+  if (uint8_t(doc["uiTheme"] | COVER_GRID) != COVER_GRID) needsResave = true;
+  uiTheme = COVER_GRID;
   const int coverMask = doc["homeCoverLoadingMask"] | int(1u << HOME_LICORICE);
   homeCoverLoadingMask =
       coverMask >= 0 && coverMask < (1 << HOME_LAYOUT_COUNT) ? uint8_t(coverMask) : uint8_t(1u << HOME_LICORICE);
