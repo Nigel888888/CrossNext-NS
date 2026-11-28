@@ -7,6 +7,7 @@
 #include <cstdio>
 
 #include "../../lib/GfxRenderer/ChromeRegion.h"
+#include "../../components/UITheme.h"
 #include "ui/BackButton.h"
 #include "ui/ExtraIcons.h"
 #include "ui/PageIndicator.h"
@@ -100,7 +101,13 @@ void buildMenu(toybox::Screen& screen, const MenuModel& model) {
   const auto geometry = pixelui::geometry(device);
   char counter[32]{};
   if (model.hideHeader) {
-    // Top-level Apps tab: no black status band, no title and no back arrow.
+    // Top-level Apps tab: keep the shared battery/clock strip, but no title,
+    // back arrow or full-width black band.
+    const auto& metrics = UITheme::getInstance().getMetrics();
+    if (model.renderer)
+      GUI.drawHeader(*model.renderer,
+                     Rect{0, metrics.topPadding, model.renderer->getScreenWidth(), metrics.batteryBarHeight},
+                     nullptr);
     backui::publish(false, geometry.back);
   } else {
     pixelui::Header heading;

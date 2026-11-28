@@ -43,7 +43,7 @@ void icon(fui::DrawTarget& target, const fui::Rect rect, Icon kind, bool inverte
       bitmap = fui::bitmapFromIcon(homeicons::Folder(rect.width));
       break;
     case Icon::Library:
-      bitmap = fui::bitmapFromIcon(v8nav::NavLibrary32);
+      bitmap = fui::bitmapFromIcon(v8nav::NavLibrary40);
       break;
     case Icon::Stats:
       bitmap = fui::bitmapFromIcon(homeicons::Stats(rect.width));
@@ -52,7 +52,7 @@ void icon(fui::DrawTarget& target, const fui::Rect rect, Icon kind, bool inverte
       bitmap = fui::bitmapFromIcon(homeicons::Send(rect.width));
       break;
     case Icon::Settings:
-      bitmap = fui::bitmapFromIcon(v8nav::NavSettings32);
+      bitmap = fui::bitmapFromIcon(v8nav::NavSettings40);
       break;
     case Icon::Gear:
       bitmap = fui::bitmapFromIcon(homeicons::Gear(rect.width));
@@ -61,13 +61,13 @@ void icon(fui::DrawTarget& target, const fui::Rect rect, Icon kind, bool inverte
       bitmap = fui::bitmapFromIcon(homeicons::Games(rect.width));
       break;
     case Icon::Apps:
-      bitmap = fui::bitmapFromIcon(v8nav::NavApps32);
+      bitmap = fui::bitmapFromIcon(v8nav::NavApps40);
       break;
     case Icon::Plugins:
       bitmap = fui::bitmapFromIcon(homeicons::Plugins(rect.width));
       break;
     case Icon::Home:
-      bitmap = fui::bitmapFromIcon(v8nav::NavHome32);
+      bitmap = fui::bitmapFromIcon(v8nav::NavHome40);
       break;
   }
   target.bitmap(rect, bitmap, fui::BitmapMode::Contain, inverted ? white : black);

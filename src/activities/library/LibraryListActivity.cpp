@@ -2207,6 +2207,46 @@ void LibraryListActivity::formatAuthorHeading(const std::string& author, std::st
 }
 
 void LibraryListActivity::buildHeader(UiScreen& screen) {
+  // v9 top-level Library tab: battery/clock strip only. The native back arrow
+  // and "Library" title are gone; the search/refresh/view actions stay in the
+  // same header band so the NeuInk grid keeps its controls.
+  if (view == View::Books && gridView()) {
+    const auto& metrics = UITheme::getInstance().getMetrics();
+    GUI.drawHeader(renderer, Rect{0, metrics.topPadding, renderer.getScreenWidth(), metrics.batteryBarHeight}, nullptr);
+    backui::publish(false, pixelui::geometry(screen.device()).back);
+
+    const auto device = screen.device();
+    const auto safe = device.safeRect();
+    const int buttonSize = chrome::lightHeader ? 44 : 48;
+    constexpr int edge = 12;
+    const int buttonGap = 24;
+    const auto back = pixelui::geometry(device).back;
+    const int actionY = back.y + (back.height - buttonSize) / 2;
+    const auto white = fui::Paint::solid(fui::Color::White);
+
+    const auto viewBox = fui::makeRect(safe.right() - edge - buttonSize, actionY, buttonSize, buttonSize);
+    for (int n = 0; n < 3; ++n)
+      screen.target().fill(fui::makeRect(viewBox.x + 12, viewBox.y + 13 + n * 9, 24, 4), white);
+    screen.frame().hit(viewBox, ACTION_VIEW, 0, fui::InputTouch);
+
+    fui::ButtonProps button;
+    button.styles = fui::plainStyles(fui::Paint::solid(fui::Color::White));
+    button.borderEdges = fui::EdgesNone;
+    button.minTouchSize = buttonSize;
+    const int shift = buttonSize + buttonGap;
+    button.icon = fui::bitmapFromIcon(icon_search_32);
+    button.action = ACTION_SEARCH;
+    screen.button(button,
+                  fui::makeRect(safe.right() - edge - buttonSize - shift, actionY, buttonSize, buttonSize));
+    if (device.hasTouch) {
+      button.icon = fui::bitmapFromIcon(icon_refresh_cw_32);
+      button.action = ACTION_REBUILD;
+      screen.button(button, fui::makeRect(safe.right() - edge - 2 * buttonSize - buttonGap - shift, actionY,
+                                          buttonSize, buttonSize));
+    }
+    return;
+  }
+
   pixelui::copyNatural(pixelTitle, sizeof(pixelTitle), headerTitle());
   libraryui::header(screen, pixelHeader, pixelTitle, libraryReady() && !degraded && view == View::Books,
                     fui::bitmapFromIcon(icon_search_32), fui::bitmapFromIcon(icon_refresh_cw_32), ACTION_SEARCH,

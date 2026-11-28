@@ -1072,8 +1072,10 @@ void SettingsActivity::buildScreen(UiScreen& screen) {
 }
 
 void SettingsActivity::drawChrome() {
-  // v8: the Settings navigation tab keeps the same headerless look as Home,
-  // Library and Apps. No black status band, title or back arrow.
+  // v9: keep the shared battery/clock strip, but no title, back arrow or
+  // full-width black band on the Settings navigation tab.
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, renderer.getScreenWidth(), metrics.batteryBarHeight}, nullptr);
 }
 
 void SettingsActivity::drawFooter() {

@@ -42,7 +42,7 @@ struct HitAreas {
   int bannerChoiceCount = 0;
   HitArea nowReading{};
   HitArea nowReadingCover{};
-  HitArea recent[4]{};
+  HitArea recent[5]{};
   int recentCount = 0;
 };
 
@@ -143,6 +143,23 @@ inline void monthReadText(char* out, size_t size, int year, int mon, int dom) {
   std::snprintf(out, size, "%lluh%02llm", minutes / 60, minutes % 60);
 }
 
+inline void drawFittedText(GfxRenderer& r, int fontId, int x, int y, const std::string& value, int maxWidth,
+                           bool black = true) {
+  if (maxWidth <= 0) return;
+  if (r.getTextWidth(fontId, value.c_str()) <= maxWidth) {
+    r.drawText(fontId, x, y, value.c_str(), black);
+    return;
+  }
+  std::string out;
+  for (char c : value) {
+    const std::string candidate = out + c + "...";
+    if (r.getTextWidth(fontId, candidate.c_str()) > maxWidth) break;
+    out += c;
+  }
+  out += "...";
+  r.drawText(fontId, x, y, out.c_str(), black);
+}
+
 inline void drawProgress(GfxRenderer& r, const int x, const int y, const int width, const int pct,
                          const int height = 5) {
   r.fillRect(x, y, width, height, false);
@@ -166,7 +183,6 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   // ---- Band 1: wallpaper banner (456x150 landscape source, plotted per pixel) ----
   const int bannerH = std::min(h * 3 / 10, HomeBanner456x150_HEIGHT * w / HomeBanner456x150_WIDTH);
   drawBanner(r, bannerIndex, x, y, w, bannerH);
-  r.drawRect(x, y, w, bannerH, true);
   if (hits) hits->banner = {int16_t(x), int16_t(y), int16_t(w), int16_t(bannerH)};
 
   // ---- Date + read-this-month caption between banner and calendar ----
@@ -185,7 +201,7 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
 
   // ---- Band 2: compact month calendar ----
   const int calTop = capY + 24;
-  const int calBottom = std::min(contentBottom - 156, calTop + 126);
+  const int calBottom = std::min(contentBottom - 156, calTop + 144);
   std::tm first = local;
   first.tm_mday = 1;
   first.tm_hour = 12;
@@ -222,59 +238,57 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   r.drawLine(x, calBottom + 1, x + w, calBottom + 1, 1, true);
 
   // ---- Band 3: two-column footer ----
+  constexpr int kCardFont = NOTOSERIF_16_FONT_ID;
   const int footTop = calBottom + 7;
   const int footH = contentBottom - footTop;
-  const int dividerX = x + w * 50 / 100;
+  const int dividerX = x + w * 47 / 100;
   r.drawLine(dividerX, footTop + 2, dividerX, contentBottom - 4, 1, true);
-  const int leftW = dividerX - x - 10;
-  const int rightX = dividerX + 10;
-  const int rightW = x + w - rightX;
+  const int leftW = dividerX - x - 6;
+  const int rightX = dividerX + 12;
+  const int rightW = x + w - 6 - rightX;
 
-  r.drawText(SMALL_FONT_ID, x + 4, footTop + 2, tr(STR_NSHOME_NOW_READING), true);
-  r.drawText(SMALL_FONT_ID, rightX, footTop + 2, tr(STR_NSHOME_RECENT_READ), true);
-  r.drawLine(x, footTop + 17, dividerX - 6, footTop + 17, 1, true);
-  r.drawLine(rightX, footTop + 17, x + w, footTop + 17, 1, true);
-  const int listTop = footTop + 23;
+  r.drawText(kCardFont, x + 4, footTop + 1, tr(STR_NSHOME_NOW_READING), true);
+  r.drawText(kCardFont, rightX, footTop + 1, tr(STR_NSHOME_RECENT_READ), true);
+  r.drawLine(x, footTop + 24, dividerX - 6, footTop + 24, 1, true);
+  r.drawLine(rightX, footTop + 24, x + w, footTop + 24, 1, true);
+  const int listTop = footTop + 32;
 
   if (hits) {
     hits->nowReading = {int16_t(x + 2), int16_t(listTop - 3), int16_t(std::max(0, leftW + 4)),
                         int16_t(std::max(0, footH - 24))};
   }
 
+  const int rows = std::min<int>(5, static_cast<int>(books.size()));
+  const int rowH2 = std::max(46, (footH - 32) / 5);
+  const int lastRecentY = listTop + 4 * rowH2;
+
   if (!books.empty()) {
     const RecentBook& cur = books.front();
-    const int coverW = std::min(leftW, std::min(108, footH * 42 / 100));
+    const int coverW = std::min(150, std::max(60, leftW - 20));
     const int coverH = coverW * 4 / 3;
-    const int coverX = x + 4;
+    const int coverX = x + (leftW - coverW) / 2;
     const int coverY = listTop;
     r.drawRect(coverX, coverY, coverW, coverH, true);
-    r.drawLine(coverX + 3, coverY + 3, coverX + 3, coverY + coverH - 3, 1, true);
     if (hits) hits->nowReadingCover = {int16_t(coverX), int16_t(coverY), int16_t(coverW), int16_t(coverH)};
 
-    char title[40];
-    std::snprintf(title, sizeof(title), "%s", cur.title.c_str());
-    r.drawText(SMALL_FONT_ID, coverX, coverY + coverH + 4, title, true);
+    drawFittedText(r, kCardFont, coverX, lastRecentY, cur.title, leftW - 4);
     const int pct = loadBookProgress(cur.path);
-    drawProgress(r, coverX, coverY + coverH + 18, coverW, pct, 5);
+    drawProgress(r, coverX, lastRecentY + 24, coverW, pct, 7);
   } else {
-    r.drawText(SMALL_FONT_ID, x + 4, listTop, tr(STR_NSHOME_NO_BOOKS), true);
+    r.drawText(kCardFont, x + 4, listTop, tr(STR_NSHOME_NO_BOOKS), true);
   }
 
-  const int rows = std::min<int>(4, static_cast<int>(books.size()));
-  const int rowH2 = std::max(30, (footH - 28) / 4);
   for (int i = 0; i < rows; ++i) {
     const RecentBook& b = books[i];
     const int ry = listTop + i * rowH2;
-    if (hits && i < 4) {
+    if (hits && i < 5) {
       hits->recent[i] = {int16_t(rightX - 2), int16_t(ry - 2), int16_t(std::max(0, rightW + 4)),
                          int16_t(std::max(0, rowH2 - 2))};
       hits->recentCount = i + 1;
     }
-    char title[36];
-    std::snprintf(title, sizeof(title), "%s", b.title.c_str());
-    r.drawText(SMALL_FONT_ID, rightX, ry, title, true);
+    drawFittedText(r, kCardFont, rightX, ry, b.title, rightW);
     const int pct = loadBookProgress(b.path);
-    drawProgress(r, rightX, ry + 14, rightW - 10, pct, 4);
+    drawProgress(r, rightX, ry + 23, rightW, pct, 6);
   }
 
   // ---- Long-press wallpaper picker ----

@@ -271,7 +271,10 @@ void CoverGridHomeUi::draw(UiScreen& screen) {
   // banner, month calendar and a Now/Recent reading footer. The bottom tab bar
   // stays exactly as before so navigation/cover preloading are untouched.
   if (SETTINGS.homeLayout == CrossPointSettings::HOME_FRAMED) {
-    if (!loadingShell && !books->empty()) coverCache.prepare();
+    if (!loadingShell && !books->empty()) {
+      coverCache.prepare();
+      if (coverPaths[0].empty()) refreshCoverPaths();
+    }
     nshome::HitAreas hits;
     nshome::draw(renderer, body.x, body.y, body.width, body.height, *books, bannerIndexValue, bannerMenuOpen, &hits);
     // Paint the real current-book cover over the panel's placeholder.
@@ -694,32 +697,32 @@ void CoverGridHomeUi::drawTabs(UiScreen& screen, fui::Rect rect) {
   tabs.layout = fui::TabBarLayout::SpaceBetween;
   tabs.action = SELECT;
   tabs.inputMask = fui::InputTouch;
-  tabs.iconSize = 32;
+  tabs.iconSize = 40;
   tabs.iconPainterUserData = this;
   tabs.iconPainter = [](fui::DrawTarget& target, fui::Rect iconRect, const fui::TabItem& tab, uint8_t, void* user) {
     const auto& self = *static_cast<CoverGridHomeUi*>(user);
     const int index = tab.value - static_cast<int>(self.books->size());
     if (const auto* item = homemenu::shortcutItem(homemenu::at(homemenu::config(), index, self.hasOpds))) {
       target.bitmap(iconRect, fui::bitmapFromIcon(*item->icon), fui::BitmapMode::Contain,
-                    fui::Paint::solid(tab.selected ? fui::Color::White : fui::Color::Black));
+                    fui::Paint::solid(fui::Color::Black));
       return true;
     }
     const auto id = homemenu::at(homemenu::config(), index, self.hasOpds);
     if (id == homemenu::Id::Count) return false;
-    homeui::drawIcon(target, iconRect, homemenu::icon(id), tab.selected);
+    homeui::drawIcon(target, iconRect, homemenu::icon(id), false);
     return true;
   };
-  // v8: selected tab is a solid black square with an inverted icon, not the
-  // old 2px underline. Labels are empty above, so only the icon is painted.
+  // v9: icons keep their normal ink on every tab. Selection is shown only by
+  // a thick black line at the bottom of the tab slot, with no black pill.
   tabs.tabStyles.explicitlySet = true;
   tabs.tabStyles.normal.background = fui::Paint::solid(fui::Color::White);
   tabs.tabStyles.normal.foreground = fui::Paint::solid(fui::Color::Black);
-  tabs.tabStyles.selected.background = fui::Paint::solid(fui::Color::Black);
-  tabs.tabStyles.selected.foreground = fui::Paint::solid(fui::Color::White);
-  tabs.tabStyles.focused = tabs.tabStyles.selected;
-  tabs.tabStyles.active = tabs.tabStyles.selected;
+  tabs.tabStyles.selected = tabs.tabStyles.normal;
+  tabs.tabStyles.focused = tabs.tabStyles.normal;
+  tabs.tabStyles.active = tabs.tabStyles.normal;
   tabs.tabStyles.disabled = tabs.tabStyles.normal;
-  tabs.selectedUnderline = 0;
+  tabs.selectedUnderline = 4;
+  tabs.selectedUnderlinePaint = fui::Paint::solid(fui::Color::Black);
   tabs.tabInset = fui::Insets{4, 4, 4, 4};
   tabs.contentInset = fui::Insets{0, 0, 0, 0};
   tabs.text.maxLines = 1;

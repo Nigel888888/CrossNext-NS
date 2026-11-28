@@ -4,6 +4,8 @@
 
 #include "ui/ToyboxScreen.h"
 
+class GfxRenderer;
+
 namespace shelfui {
 namespace fui = freeink::ui;
 enum : fui::ActionId {
@@ -30,8 +32,10 @@ struct MenuModel {
   int pageCount = 1;
   bool outputInverted = false;
   bool useFullSizeIcons = false;
-  // v8 top-level Apps page is icon-only: keep the original body geometry but
-  // skip the full-width header band, title, back arrow and settings chip.
+  GfxRenderer* renderer = nullptr;
+  // v9 top-level Apps page is icon-only: keep the original body geometry but
+  // skip the full-width header band, title, back arrow and settings chip;
+  // only the shared battery/clock strip is drawn.
   bool hideHeader = false;
 };
 Paging pagingFor(const fui::DeviceContext& device, int count);
