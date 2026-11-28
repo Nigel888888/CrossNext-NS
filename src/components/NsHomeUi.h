@@ -1,12 +1,12 @@
 #pragma once
 
 // NSReaderOS-style home panel for X4 Pro in its default PORTRAIT orientation
-// (480x800 logical). Three stacked bands: a user-swappable wallpaper banner
-// with a "read this month" caption, a real month calendar with the current day
-// ringed, and a two-column footer showing the current book and recent books.
-// Drawn with GfxRenderer's native API so it stays independent of the FreeInkUI
-// host/selector machinery. The bottom tab bar is drawn by
-// CoverGridHomeUi::drawTabs(); this component paints only the content area.
+// (480x800 logical). Three stacked bands: a user-swappable wallpaper banner,
+// a compact month calendar with the current day ringed, and a two-column
+// footer showing the current book and recent books. Drawn with GfxRenderer's
+// native API so it stays independent of the FreeInkUI host/selector machinery.
+// The bottom tab bar is drawn by CoverGridHomeUi::drawTabs(); this component
+// paints only the content area.
 
 #include <GfxRenderer.h>
 #include <HalStorage.h>
@@ -24,21 +24,46 @@
 #include "../fontIds.h"
 #include "../util/BookProgress.h"
 #include "images/HomeBanner.h"
+#include "images/HomeBannerAlternates.h"
 
 namespace nshome {
 
 inline constexpr int kInkX = 16;
 
-// A hit rectangle handed back to the host so the footer cards can be wired to
-// the existing SELECT action (value = recent-book index).
+// A hit rectangle handed back to the host so custom-painted controls can be
+// wired to the existing SELECT action. Book rectangles use recent-book indices;
+// banner/choice rectangles use negative values owned by CoverGridHomeUi.
 struct HitArea {
   int16_t x = 0, y = 0, w = 0, h = 0;
 };
 struct HitAreas {
+  HitArea banner{};
+  HitArea bannerChoices[3]{};
+  int bannerChoiceCount = 0;
   HitArea nowReading{};
+  HitArea nowReadingCover{};
   HitArea recent[4]{};
   int recentCount = 0;
 };
+
+struct BannerSpec {
+  const uint8_t* bits = nullptr;
+  int width = 0;
+  int height = 0;
+  const char* label = "";
+};
+
+inline constexpr BannerSpec kBanners[] = {
+    {HomeBanner456x150, HomeBanner456x150_WIDTH, HomeBanner456x150_HEIGHT, "1"},
+    {HomeBannerBoy456x150, HomeBannerBoy456x150_WIDTH, HomeBannerBoy456x150_HEIGHT, "2"},
+    {HomeBannerGirl456x150, HomeBannerGirl456x150_WIDTH, HomeBannerGirl456x150_HEIGHT, "3"},
+};
+inline constexpr int kBannerCount = int(sizeof(kBanners) / sizeof(kBanners[0]));
+
+inline const BannerSpec& bannerAt(int index) {
+  if (index < 0 || index >= kBannerCount) index = 0;
+  return kBanners[index];
+}
 
 // GfxRenderer::drawImage() only rotates the origin corner; it never rotates the
 // bitmap bits (see the "TODO: Rotate bits" in GfxRenderer.cpp). On a Portrait
@@ -49,7 +74,7 @@ struct HitAreas {
 // 1 = white, 0 = ink.
 inline void drawBannerPixels(GfxRenderer& r, const uint8_t bits[], int srcW, int srcH, int boxX, int boxY, int boxW,
                              int boxH) {
-  if (srcW <= 0 || srcH <= 0 || boxW <= 0 || boxH <= 0) return;
+  if (!bits || srcW <= 0 || srcH <= 0 || boxW <= 0 || boxH <= 0) return;
   const float scale = std::min(float(boxW) / float(srcW), float(boxH) / float(srcH));
   const int drawW = std::max(1, int(srcW * scale));
   const int drawH = std::max(1, int(srcH * scale));
@@ -65,6 +90,11 @@ inline void drawBannerPixels(GfxRenderer& r, const uint8_t bits[], int srcW, int
       r.drawPixel(drawX + dx, drawY + dy, !white);
     }
   }
+}
+
+inline void drawBanner(GfxRenderer& r, int index, int boxX, int boxY, int boxW, int boxH) {
+  const auto& spec = bannerAt(index);
+  drawBannerPixels(r, spec.bits, spec.width, spec.height, boxX, boxY, boxW, boxH);
 }
 
 // Read the cached "read this month" total from the goal-days cache without
@@ -113,10 +143,17 @@ inline void monthReadText(char* out, size_t size, int year, int mon, int dom) {
   std::snprintf(out, size, "%lluh%02llm", minutes / 60, minutes % 60);
 }
 
+inline void drawProgress(GfxRenderer& r, const int x, const int y, const int width, const int pct,
+                         const int height = 5) {
+  r.fillRect(x, y, width, height, false);
+  r.drawRect(x, y, width, height, true);
+  if (pct >= 0 && width > 2) r.fillRect(x + 1, y + 1, std::max(1, (width - 2) * pct / 100), height - 2, true);
+}
+
 // Paint the whole three-band panel into [x, y, x+w, y+h].
 // `books` is the already-loaded recent-books vector (index 0 = current read).
 inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<RecentBook>& books,
-                 HitAreas* hits = nullptr) {
+                 int bannerIndex = 0, bool bannerMenuOpen = false, HitAreas* hits = nullptr) {
   const int contentBottom = y + h;
 
   std::time_t now = std::time(nullptr);
@@ -128,26 +165,27 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
 
   // ---- Band 1: wallpaper banner (456x150 landscape source, plotted per pixel) ----
   const int bannerH = std::min(h * 3 / 10, HomeBanner456x150_HEIGHT * w / HomeBanner456x150_WIDTH);
-  drawBannerPixels(r, HomeBanner456x150, HomeBanner456x150_WIDTH, HomeBanner456x150_HEIGHT, x, y, w, bannerH);
+  drawBanner(r, bannerIndex, x, y, w, bannerH);
   r.drawRect(x, y, w, bannerH, true);
+  if (hits) hits->banner = {int16_t(x), int16_t(y), int16_t(w), int16_t(bannerH)};
+
+  // ---- Date + read-this-month caption between banner and calendar ----
   const int capY = y + bannerH;
   char monthText[24];
-  std::snprintf(monthText, sizeof(monthText), "%04d.%02d", year, mon);
-  r.drawText(NOTOSANS_14_FONT_ID, x + 4, capY + 2, monthText, true);
+  std::snprintf(monthText, sizeof(monthText), "%04d.%02d.%02d", year, mon, todayDom);
+  r.drawText(SMALL_FONT_ID, x + 4, capY + 2, monthText, true);
   char readText[32];
   monthReadText(readText, sizeof(readText), year, mon, todayDom);
   if (readText[0]) {
-    // One string in the built-in CJK face (which also carries ASCII glyphs)
-    // so the label and duration never need mixed-font width math.
     char caption[96];
     std::snprintf(caption, sizeof(caption), tr(STR_NSHOME_MONTH_READ), readText);
-    const int wApprox = int(std::strlen(caption)) * 11;
-    r.drawText(CJK_BUILTIN_FONT_ID, x + w - 4 - wApprox, capY + 2, caption, true);
+    const int wApprox = int(std::strlen(caption)) * 8;
+    r.drawText(SMALL_FONT_ID, x + w - 4 - wApprox, capY + 2, caption, true);
   }
 
-  // ---- Band 2: month calendar ----
-  const int calTop = capY + 40;
-  const int calBottom = contentBottom - 168;
+  // ---- Band 2: compact month calendar ----
+  const int calTop = capY + 24;
+  const int calBottom = std::min(contentBottom - 156, calTop + 126);
   std::tm first = local;
   first.tm_mday = 1;
   first.tm_hour = 12;
@@ -157,15 +195,15 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   const bool leap = (year % 4 == 0) && (year % 100 != 0 || year % 400 == 0);
   const int dim = kDaysInMonth[mon - 1] + (mon == 2 && leap ? 1 : 0);
 
-  const int calBodyTop = calTop + 22;
+  const int calBodyTop = calTop + 17;
   const int gridH = std::max(1, calBottom - calBodyTop);
   const int colW = w / 7;
-  const int rowH = std::max(18, gridH / 6);
+  const int rowH = std::max(15, gridH / 6);
 
   static const char* kWeek[] = {"M", "T", "W", "T", "F", "S", "S"};
   for (int c = 0; c < 7; ++c)
-    r.drawText(SMALL_FONT_ID, x + c * colW + (colW - 6) / 2, calTop + 2, kWeek[c], true);
-  r.drawLine(x, calTop + 18, x + w, calTop + 18, 1, true);
+    r.drawText(SMALL_FONT_ID, x + c * colW + (colW - 6) / 2, calTop + 1, kWeek[c], true);
+  r.drawLine(x, calTop + 15, x + w, calTop + 15, 1, true);
 
   for (int d = 1; d <= dim; ++d) {
     const int slot = firstWd + d - 1;
@@ -176,15 +214,15 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
     std::snprintf(dayText, sizeof(dayText), "%d", d);
     if (d == todayDom) {
       r.fillRect(cx - 1, cy - 1, colW - 4, rowH - 3, true);
-      r.drawText(SMALL_FONT_ID, cx + (colW - 8 - 6) / 2, cy + 1, dayText, false);
+      r.drawText(SMALL_FONT_ID, cx + (colW - 8 - 6) / 2, cy, dayText, false);
     } else {
-      r.drawText(SMALL_FONT_ID, cx + (colW - 8 - 6) / 2, cy + 1, dayText, true);
+      r.drawText(SMALL_FONT_ID, cx + (colW - 8 - 6) / 2, cy, dayText, true);
     }
   }
-  r.drawLine(x, calBottom + 2, x + w, calBottom + 2, 1, true);
+  r.drawLine(x, calBottom + 1, x + w, calBottom + 1, 1, true);
 
   // ---- Band 3: two-column footer ----
-  const int footTop = calBottom + 8;
+  const int footTop = calBottom + 7;
   const int footH = contentBottom - footTop;
   const int dividerX = x + w * 50 / 100;
   r.drawLine(dividerX, footTop + 2, dividerX, contentBottom - 4, 1, true);
@@ -192,48 +230,38 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   const int rightX = dividerX + 10;
   const int rightW = x + w - rightX;
 
-  // The built-in CJK face is noticeably taller than SMALL_FONT_ID: its label
-  // used to collide with the first row of book text. Reserve a full 38px band
-  // for the two headings so the footer reads as three clean tiers.
-  r.drawText(CJK_BUILTIN_FONT_ID, x + 4, footTop + 4, tr(STR_NSHOME_NOW_READING), true);
-  r.drawText(CJK_BUILTIN_FONT_ID, rightX, footTop + 4, tr(STR_NSHOME_RECENT_READ), true);
-  r.drawLine(x, footTop + 26, dividerX - 6, footTop + 26, 1, true);
-  r.drawLine(rightX, footTop + 26, x + w, footTop + 26, 1, true);
-  const int listTop = footTop + 38;
+  r.drawText(SMALL_FONT_ID, x + 4, footTop + 2, tr(STR_NSHOME_NOW_READING), true);
+  r.drawText(SMALL_FONT_ID, rightX, footTop + 2, tr(STR_NSHOME_RECENT_READ), true);
+  r.drawLine(x, footTop + 17, dividerX - 6, footTop + 17, 1, true);
+  r.drawLine(rightX, footTop + 17, x + w, footTop + 17, 1, true);
+  const int listTop = footTop + 23;
+
   if (hits) {
-    hits->nowReading = {int16_t(x + 2), int16_t(listTop - 6), int16_t(std::max(0, leftW + 4)),
-                        int16_t(std::max(0, footH - 44))};
+    hits->nowReading = {int16_t(x + 2), int16_t(listTop - 3), int16_t(std::max(0, leftW + 4)),
+                        int16_t(std::max(0, footH - 24))};
   }
 
   if (!books.empty()) {
     const RecentBook& cur = books.front();
-    const int coverW = std::min(52, leftW / 2);
-    const int coverH = std::min(footH - 44, coverW * 4 / 3);
+    const int coverW = std::min(leftW, std::min(108, footH * 42 / 100));
+    const int coverH = coverW * 4 / 3;
     const int coverX = x + 4;
     const int coverY = listTop;
     r.drawRect(coverX, coverY, coverW, coverH, true);
     r.drawLine(coverX + 3, coverY + 3, coverX + 3, coverY + coverH - 3, 1, true);
-    char title[36];
+    if (hits) hits->nowReadingCover = {int16_t(coverX), int16_t(coverY), int16_t(coverW), int16_t(coverH)};
+
+    char title[40];
     std::snprintf(title, sizeof(title), "%s", cur.title.c_str());
-    r.drawText(SMALL_FONT_ID, coverX + coverW + 6, coverY + 2, title, true);
+    r.drawText(SMALL_FONT_ID, coverX, coverY + coverH + 4, title, true);
     const int pct = loadBookProgress(cur.path);
-    if (pct >= 0) {
-      const int barX = coverX + coverW + 6;
-      const int barY = coverY + 20;
-      const int barW = leftW - coverW - 8;
-      r.fillRect(barX, barY, barW, 6, false);
-      r.drawRect(barX, barY, barW, 6, true);
-      r.fillRect(barX, barY, barW * pct / 100, 6, true);
-      char pctText[12];
-      std::snprintf(pctText, sizeof(pctText), "%d%%", pct);
-      r.drawText(SMALL_FONT_ID, barX, barY + 10, pctText, true);
-    }
+    drawProgress(r, coverX, coverY + coverH + 18, coverW, pct, 5);
   } else {
     r.drawText(SMALL_FONT_ID, x + 4, listTop, tr(STR_NSHOME_NO_BOOKS), true);
   }
 
   const int rows = std::min<int>(4, static_cast<int>(books.size()));
-  const int rowH2 = std::max(18, (footH - 42) / 4);
+  const int rowH2 = std::max(30, (footH - 28) / 4);
   for (int i = 0; i < rows; ++i) {
     const RecentBook& b = books[i];
     const int ry = listTop + i * rowH2;
@@ -242,15 +270,42 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
                          int16_t(std::max(0, rowH2 - 2))};
       hits->recentCount = i + 1;
     }
-    char title[34];
+    char title[36];
     std::snprintf(title, sizeof(title), "%s", b.title.c_str());
     r.drawText(SMALL_FONT_ID, rightX, ry, title, true);
     const int pct = loadBookProgress(b.path);
-    const int barY = ry + 13;
-    const int barW = rightW - 12;
-    r.fillRect(rightX, barY, barW, 3, false);
-    r.drawRect(rightX, barY, barW, 3, true);
-    if (pct >= 0) r.fillRect(rightX, barY, barW * pct / 100, 3, true);
+    drawProgress(r, rightX, ry + 14, rightW - 10, pct, 4);
+  }
+
+  // ---- Long-press wallpaper picker ----
+  if (bannerMenuOpen) {
+    const int panelX = x + 18;
+    const int panelY = capY + 4;
+    const int panelW = w - 36;
+    const int panelH = 112;
+    r.fillRect(panelX, panelY, panelW, panelH, false);
+    r.drawRect(panelX, panelY, panelW, panelH, true);
+    r.drawText(SMALL_FONT_ID, panelX + 8, panelY + 6, tr(STR_NSHOME_CHOOSE_WALLPAPER), true);
+    const int gap = 8;
+    const int previewW = (panelW - 16 - gap * 2) / kBannerCount;
+    const int previewH = 50;
+    const int previewY = panelY + 24;
+    if (hits) hits->bannerChoiceCount = 0;
+    for (int i = 0; i < kBannerCount; ++i) {
+      const int px = panelX + 8 + i * (previewW + gap);
+      drawBanner(r, i, px, previewY, previewW, previewH);
+      if (i == bannerIndex) {
+        r.drawRect(px - 2, previewY - 2, previewW + 4, previewH + 4, true);
+      } else {
+        r.drawRect(px, previewY, previewW, previewH, true);
+      }
+      r.drawText(SMALL_FONT_ID, px + (previewW - 6) / 2, previewY + previewH + 3, kBanners[i].label, true);
+      if (hits && i < 3) {
+        hits->bannerChoices[i] = {int16_t(px - 2), int16_t(previewY - 2), int16_t(previewW + 4),
+                                  int16_t(previewH + 18)};
+        hits->bannerChoiceCount = i + 1;
+      }
+    }
   }
 }
 

@@ -6,6 +6,7 @@
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalClock.h>
+#include <HalStorage.h>
 #include <I18n.h>
 #include <KOReaderDocumentId.h>
 #include <Logging.h>
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <utility>
@@ -47,6 +49,7 @@ constexpr fui::ActionId SELECT = 1;
 // inset so the cover columns land on the header chrome's inset line.
 constexpr int16_t COVER_CELL_INSET = 6;
 constexpr int COVER_ROW_EXTRA_HEIGHT = 8;
+constexpr const char* kBannerPreferencePath = "/.crosspoint/home-banner.txt";
 struct CoverGeometry {
   fui::Rect body, tabs;
   int rowGap, coverRowHeight, featuredHeight;
@@ -100,7 +103,22 @@ void coverBadge(fui::DrawTarget& target, fui::Rect rect) {
 }  // namespace
 
 CoverGridHomeUi::CoverGridHomeUi(GfxRenderer& renderer)
-    : UiAppHost(renderer), coverCache(renderer), renderer(renderer) {}
+    : UiAppHost(renderer), coverCache(renderer), renderer(renderer) {
+  char value[8]{};
+  if (Storage.ready() && Storage.readFileToBuffer(kBannerPreferencePath, value, sizeof(value) - 1)) {
+    const int index = std::atoi(value);
+    if (index >= 0 && index < nshome::kBannerCount) bannerIndexValue = index;
+  }
+}
+
+void CoverGridHomeUi::setBanner(const int index) {
+  if (index < 0 || index >= nshome::kBannerCount) return;
+  bannerIndexValue = index;
+  bannerMenuOpen = false;
+  char value[8]{};
+  std::snprintf(value, sizeof(value), "%d", index);
+  if (Storage.ready()) Storage.writeFile(kBannerPreferencePath, String(value));
+}
 
 void CoverGridHomeUi::begin(const std::vector<RecentBook>& recent, bool opds, bool continuing, bool plugins) {
   hasPlugins = plugins;
@@ -206,15 +224,21 @@ void CoverGridHomeUi::noteThumbHeight(int slotHeight) {
 void CoverGridHomeUi::onAction(const fui::ActionEvent& event, void* user) {
   auto& self = *static_cast<CoverGridHomeUi*>(user);
   self.pending = event.value;
+  self.pendingLongPress = event.longPress;
   self.app.clearTapFlash();
 }
 
 int CoverGridHomeUi::selectedAction(const MappedInputManager& input) {
   pending = -1;
-  const auto touch = routeTouch(input);
+  pendingLongPress = false;
+  const auto touch = routeTouch(input, /*withLongPress=*/true);
   if (touch.snap.touchReleased && pending == MENU_TOGGLE) {
     drawer = !drawer;
     return MENU_TOGGLE;
+  }
+  if (touch.snap.touchReleased && pendingLongPress && pending == BANNER_MENU) {
+    toggleBannerMenu();
+    return BANNER_MENU;
   }
   return touch.snap.touchReleased ? pending : -1;
 }
@@ -247,15 +271,24 @@ void CoverGridHomeUi::draw(UiScreen& screen) {
   // banner, month calendar and a Now/Recent reading footer. The bottom tab bar
   // stays exactly as before so navigation/cover preloading are untouched.
   if (SETTINGS.homeLayout == CrossPointSettings::HOME_FRAMED) {
+    if (!loadingShell && !books->empty()) coverCache.prepare();
     nshome::HitAreas hits;
-    nshome::draw(renderer, body.x, body.y, body.width, body.height, *books, &hits);
+    nshome::draw(renderer, body.x, body.y, body.width, body.height, *books, bannerIndexValue, bannerMenuOpen, &hits);
+    // Paint the real current-book cover over the panel's placeholder.
+    if (!books->empty() && hits.nowReadingCover.w > 0 && hits.nowReadingCover.h > 0) {
+      const fui::Rect cover{hits.nowReadingCover.x, hits.nowReadingCover.y, hits.nowReadingCover.w,
+                            hits.nowReadingCover.h};
+      paintCover(cover, 0, false);
+    }
     // The custom panel paints with GfxRenderer directly, so it must register
     // its own touch targets. Reuse SELECT with a recent-book index, which
     // HomeActivity already routes straight to onSelectBook().
-    const auto wire = [&](const nshome::HitArea& area, int value) {
+    const auto wire = [&](const nshome::HitArea& area, int value, uint16_t mask = fui::InputTouch) {
       if (area.w > 0 && area.h > 0)
-        screen.frame().hit(fui::makeRect(area.x, area.y, area.w, area.h), SELECT, value, fui::InputTouch);
+        screen.frame().hit(fui::makeRect(area.x, area.y, area.w, area.h), SELECT, value, mask);
     };
+    wire(hits.banner, BANNER_MENU, fui::InputTouch | fui::InputLongPress);
+    for (int i = 0; i < hits.bannerChoiceCount; ++i) wire(hits.bannerChoices[i], bannerChoice(i));
     wire(hits.nowReading, 0);
     for (int i = 0; i < hits.recentCount; ++i) wire(hits.recent[i], i);
     tabRect.x = body.x + 12;
@@ -653,7 +686,8 @@ void CoverGridHomeUi::drawTabs(UiScreen& screen, fui::Rect rect) {
     auto& tab = tabItems[i];
     tab.value = books->size() + i;
     tab.selected = selected == tab.value;
-    tab.label = homemenu::label(homemenu::at(homemenu::config(), i, hasOpds), hasPlugins);
+    // v8: four-label navigation was replaced by icon-only tabs.
+    tab.label = "";
   }
   tabs.tabs = tabItems.data();
   tabs.count = count;
@@ -666,17 +700,28 @@ void CoverGridHomeUi::drawTabs(UiScreen& screen, fui::Rect rect) {
     const auto& self = *static_cast<CoverGridHomeUi*>(user);
     const int index = tab.value - static_cast<int>(self.books->size());
     if (const auto* item = homemenu::shortcutItem(homemenu::at(homemenu::config(), index, self.hasOpds))) {
-      target.bitmap(iconRect, fui::bitmapFromIcon(*item->icon), fui::BitmapMode::Contain);
+      target.bitmap(iconRect, fui::bitmapFromIcon(*item->icon), fui::BitmapMode::Contain,
+                    fui::Paint::solid(tab.selected ? fui::Color::White : fui::Color::Black));
       return true;
     }
     const auto id = homemenu::at(homemenu::config(), index, self.hasOpds);
     if (id == homemenu::Id::Count) return false;
-    homeui::drawIcon(target, iconRect, homemenu::icon(id));
+    homeui::drawIcon(target, iconRect, homemenu::icon(id), tab.selected);
     return true;
   };
+  // v8: selected tab is a solid black square with an inverted icon, not the
+  // old 2px underline. Labels are empty above, so only the icon is painted.
+  tabs.tabStyles.explicitlySet = true;
   tabs.tabStyles.normal.background = fui::Paint::solid(fui::Color::White);
-  tabs.tabStyles.selected.background = fui::Paint::solid(fui::Color::White);
-  tabs.selectedUnderline = 2;
+  tabs.tabStyles.normal.foreground = fui::Paint::solid(fui::Color::Black);
+  tabs.tabStyles.selected.background = fui::Paint::solid(fui::Color::Black);
+  tabs.tabStyles.selected.foreground = fui::Paint::solid(fui::Color::White);
+  tabs.tabStyles.focused = tabs.tabStyles.selected;
+  tabs.tabStyles.active = tabs.tabStyles.selected;
+  tabs.tabStyles.disabled = tabs.tabStyles.normal;
+  tabs.selectedUnderline = 0;
+  tabs.tabInset = fui::Insets{4, 4, 4, 4};
+  tabs.contentInset = fui::Insets{0, 0, 0, 0};
   tabs.text.maxLines = 1;
   tabs.distributedSlotWidth = 0;
   fui::tabBar(screen.frame(), rect, tabs);

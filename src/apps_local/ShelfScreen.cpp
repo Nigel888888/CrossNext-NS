@@ -97,29 +97,34 @@ struct Rows {
 void buildMenu(toybox::Screen& screen, const MenuModel& model) {
   const bool choosing = model.checks != nullptr;
   const auto device = screen.device();
-  pixelui::Header heading;
-  heading.title = model.title;
-  heading.back = device.hasTouch;
-  char counter[32];
-  if (model.pageCount > 1) {
-    std::snprintf(counter, sizeof(counter), "%d/%d", model.page + 1, model.pageCount);
-    heading.rightLabel = counter;
-  }
-  if (choosing) heading.trailingLabel = kDoneChip;
-  if (!choosing) heading.mark = fui::bitmapFromIcon(icon_go_settings_32);
-  pixelui::headerWithSelectedColor(screen.target(), device, heading, model.outputInverted);
   const auto geometry = pixelui::geometry(device);
-  backui::publish(heading.back, geometry.back);
-  fui::ButtonProps headerHit;
-  headerHit.styles.explicitlySet = true;
-  headerHit.action = ActionChoose;
-  headerHit.minTouchSize = 0;
-  auto headerTarget = geometry.header;
-  if (heading.back) {
-    headerTarget.x = static_cast<int16_t>(geometry.back.right() + 4);
-    headerTarget.width = static_cast<int16_t>(device.width - headerTarget.x);
+  if (model.hideHeader) {
+    // Top-level Apps tab: no black status band, no title and no back arrow.
+    backui::publish(false, geometry.back);
+  } else {
+    pixelui::Header heading;
+    heading.title = model.title;
+    heading.back = device.hasTouch;
+    char counter[32];
+    if (model.pageCount > 1) {
+      std::snprintf(counter, sizeof(counter), "%d/%d", model.page + 1, model.pageCount);
+      heading.rightLabel = counter;
+    }
+    if (choosing) heading.trailingLabel = kDoneChip;
+    if (!choosing) heading.mark = fui::bitmapFromIcon(icon_go_settings_32);
+    pixelui::headerWithSelectedColor(screen.target(), device, heading, model.outputInverted);
+    backui::publish(heading.back, geometry.back);
+    fui::ButtonProps headerHit;
+    headerHit.styles.explicitlySet = true;
+    headerHit.action = ActionChoose;
+    headerHit.minTouchSize = 0;
+    auto headerTarget = geometry.header;
+    if (heading.back) {
+      headerTarget.x = static_cast<int16_t>(geometry.back.right() + 4);
+      headerTarget.width = static_cast<int16_t>(device.width - headerTarget.x);
+    }
+    screen.button(headerHit, headerTarget);
   }
-  screen.button(headerHit, headerTarget);
 
   pixelui::begin(screen, model.pageCount > 1 ? pagerReserve() : 0);
   if (model.pageCount > 1) {

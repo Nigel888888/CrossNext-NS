@@ -9226,6 +9226,7 @@ STR_AGENDA_BACK: "Back"
 STR_NSHOME_NOW_READING: "Now Reading"
 STR_NSHOME_RECENT_READ: "Recent Books"
 STR_NSHOME_MONTH_READ: "Read this month %s"
+STR_NSHOME_CHOOSE_WALLPAPER: "Choose wallpaper"
 STR_NSHOME_NO_BOOKS: "No books yet"
 STR_NSHOME_TITLE: "Home"
 

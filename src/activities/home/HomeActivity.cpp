@@ -638,6 +638,17 @@ void HomeActivity::loop() {
 
   if (coverGridUi) {
     const int touched = coverGridUi->selectedAction(mappedInput);
+    if (touched == CoverGridHomeUi::BANNER_MENU) {
+      requestUpdate();
+      return;
+    }
+    for (int i = 0; i < 3; ++i) {
+      if (touched == CoverGridHomeUi::bannerChoice(i)) {
+        coverGridUi->setBanner(i);
+        requestUpdate();
+        return;
+      }
+    }
     if (SETTINGS.homeLayout == CrossPointSettings::HOME_LICORICE) {
       const int direction = swipe == MappedInputManager::SwipeDir::Left || touched == CoverGridHomeUi::PAGE_NEXT ? 1
                             : swipe == MappedInputManager::SwipeDir::Right || touched == CoverGridHomeUi::PAGE_PREVIOUS

@@ -1072,11 +1072,8 @@ void SettingsActivity::buildScreen(UiScreen& screen) {
 }
 
 void SettingsActivity::drawChrome() {
-  pixelui::drawHeader(renderer,
-                      categoryHome                        ? tr(STR_SETTINGS_TITLE)
-                      : currentSettings == &mangaSettings ? tr(STR_SETTINGS_MANGA)
-                                                          : I18N.get(categoryNames[selectedCategoryIndex]),
-                      I18N.getLanguage() != Language::EN);
+  // v8: the Settings navigation tab keeps the same headerless look as Home,
+  // Library and Apps. No black status band, title or back arrow.
 }
 
 void SettingsActivity::drawFooter() {

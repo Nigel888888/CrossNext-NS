@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "../ui/HomeIcons.h"
+#include "../ui/V8NavIcons.h"
 #include "../ui/PixelText.h"
 #include "../ui/StatusBattery.h"
 #include "../ui/ToyboxTokens.h"
@@ -42,7 +43,7 @@ void icon(fui::DrawTarget& target, const fui::Rect rect, Icon kind, bool inverte
       bitmap = fui::bitmapFromIcon(homeicons::Folder(rect.width));
       break;
     case Icon::Library:
-      bitmap = fui::bitmapFromIcon(homeicons::Library(rect.width));
+      bitmap = fui::bitmapFromIcon(v8nav::NavLibrary32);
       break;
     case Icon::Stats:
       bitmap = fui::bitmapFromIcon(homeicons::Stats(rect.width));
@@ -51,7 +52,7 @@ void icon(fui::DrawTarget& target, const fui::Rect rect, Icon kind, bool inverte
       bitmap = fui::bitmapFromIcon(homeicons::Send(rect.width));
       break;
     case Icon::Settings:
-      bitmap = fui::bitmapFromIcon(homeicons::Settings(rect.width));
+      bitmap = fui::bitmapFromIcon(v8nav::NavSettings32);
       break;
     case Icon::Gear:
       bitmap = fui::bitmapFromIcon(homeicons::Gear(rect.width));
@@ -60,13 +61,13 @@ void icon(fui::DrawTarget& target, const fui::Rect rect, Icon kind, bool inverte
       bitmap = fui::bitmapFromIcon(homeicons::Games(rect.width));
       break;
     case Icon::Apps:
-      bitmap = fui::bitmapFromIcon(homeicons::Apps(rect.width));
+      bitmap = fui::bitmapFromIcon(v8nav::NavApps32);
       break;
     case Icon::Plugins:
       bitmap = fui::bitmapFromIcon(homeicons::Plugins(rect.width));
       break;
     case Icon::Home:
-      bitmap = fui::bitmapFromIcon(homeicons::Home32);
+      bitmap = fui::bitmapFromIcon(v8nav::NavHome32);
       break;
   }
   target.bitmap(rect, bitmap, fui::BitmapMode::Contain, inverted ? white : black);

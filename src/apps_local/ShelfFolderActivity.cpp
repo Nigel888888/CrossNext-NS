@@ -300,6 +300,7 @@ void ShelfFolderActivity::render(RenderLock&&) {
   model.page = page;
   model.pageCount = paging.pageCount;
   model.outputInverted = renderer.isOutputInverted();
+  model.hideHeader = folder == 0;  // Apps navigation tab is icon-only in v8.
   shelfui::buildMenu(screen, model);
 
   interactionsReady = true;

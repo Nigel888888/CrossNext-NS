@@ -51,6 +51,12 @@ class CoverGridHomeUi final : public UiAppHost {
   static constexpr int generatedThumbHeight(int slotHeight) { return std::max(1, slotHeight + 8); }
   bool takeThumbHeightChanged();
   static constexpr int PAGE_PREVIOUS = -6, PAGE_NEXT = -7, MENU_TOGGLE = -4, MENU_IGNORE = -8;
+  static constexpr int BANNER_MENU = -9;
+  static constexpr int bannerChoice(int index) { return -10 - index; }
+  void toggleBannerMenu() { bannerMenuOpen = !bannerMenuOpen; }
+  void closeBannerMenu() { bannerMenuOpen = false; }
+  void setBanner(int index);
+  int bannerIndex() const { return bannerIndexValue; }
   void setPage(int current, int total) {
     page = current;
     pages = total;
@@ -85,6 +91,9 @@ class CoverGridHomeUi final : public UiAppHost {
   int bookProgress[MAX_BOOKS]{};
   int shelfProgress(const RecentBook& book);
   int pending = -1;
+  bool pendingLongPress = false;
+  int bannerIndexValue = 0;
+  bool bannerMenuOpen = false;
   int progress = -1;
   uint64_t readingSeconds = 0;
   bool readingTimeLoaded = false, readingTimeKnown = false;
