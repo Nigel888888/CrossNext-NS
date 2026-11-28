@@ -282,6 +282,14 @@ void ensureFonts(GfxRenderer& renderer) {
   renderer.setFallbackFont(kBookListFontId, UI_10_FONT_ID);
   renderer.setFallbackFont(kProseFontId, UI_12_FONT_ID);
   renderer.setFallbackFont(kCarouselTitleFontId, UI_12_FONT_ID);
+  // Built-in CJK fallback: these faces render user/AI text that may contain
+  // Chinese. resolveTextFontId reroutes only when a glyph is missing, so the
+  // Latin typography of these faces is unchanged.
+  for (const int face : {kReadingFontId, kReadingSmallFontId, kReadingBoldFontId,
+                         kReadingBoldSmallFontId, kSerifTileFontId, kSerifSmallFontId,
+                         kSerifTitleFontId, kProseFontId, kUiFontId, kButtonFontId}) {
+    renderer.setFallbackFont(face, CJK_BUILTIN_FONT_ID);
+  }
   const auto style = interfaceFontStyle();
   pixelui::uppercaseLabels = style == menufont::Style::Pixel;
   if (registered) {

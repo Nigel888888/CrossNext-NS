@@ -23,6 +23,7 @@
 #include <WiFi.h>
 #include <XteinkDetect.h>
 #include <builtinFonts/notosans_8_regular.h>
+#include <builtinFonts/cjk_builtin_14.h>
 #include <builtinFonts/ubuntu_10_bold.h>
 #include <builtinFonts/ubuntu_10_regular.h>
 #include <builtinFonts/ubuntu_12_bold.h>
@@ -138,6 +139,12 @@ constexpr unsigned long X4PRO_POWER_CLICK_MAX_HOLD_MS = 300;
 static bool wakePowerReleasePending = false;
 
 // Fonts
+// Built-in CJK fallback so Chinese text (AI translations, TickTick events,
+// user content) renders without depending on an SD-card font family. Compressed
+// 2-bit glyphs keep the added flash cost near 190KB.
+EpdFont cjkBuiltinFont(&cjk_builtin_14);
+EpdFontFamily cjkBuiltinFontFamily(&cjkBuiltinFont);
+
 EpdFont smallFont(&notosans_8_regular);
 EpdFontFamily smallFontFamily(&smallFont);
 
@@ -878,6 +885,19 @@ void setupDisplayAndFonts(bool seamless = false) {
   renderer.insertFont(UI_10_FONT_ID, ui10FontFamily);
   renderer.insertFont(UI_12_FONT_ID, ui12FontFamily);
   renderer.insertFont(SMALL_FONT_ID, smallFontFamily);
+
+  // Register the built-in CJK face and use it as a fallback for every Latin
+  // face the firmware draws with. resolveTextFontId() only reroutes a string
+  // when a codepoint is missing from its primary face, so Latin text keeps its
+  // original typography while Chinese characters render from this font.
+  renderer.insertFont(CJK_BUILTIN_FONT_ID, cjkBuiltinFontFamily);
+  for (const int face : {SMALL_FONT_ID, UI_10_FONT_ID, UI_12_FONT_ID,
+                         NOTOSERIF_12_FONT_ID, NOTOSERIF_14_FONT_ID,
+                         NOTOSERIF_16_FONT_ID, NOTOSERIF_18_FONT_ID,
+                         NOTOSANS_12_FONT_ID, NOTOSANS_14_FONT_ID,
+                         NOTOSANS_16_FONT_ID, NOTOSANS_18_FONT_ID}) {
+    renderer.setFallbackFont(face, CJK_BUILTIN_FONT_ID);
+  }
 
   // Discover and load SD card fonts
   sdFontSystem.begin(renderer);

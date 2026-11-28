@@ -208,12 +208,19 @@ void quoteMark(fui::DrawTarget& target, fui::Rect band, bool opening) {
                 opening ? fui::Rotation::None : fui::Rotation::R180);
 }
 
-void detailFooter(toybox::Screen& s, fui::Rect footer, const DetailModel& m, int bodyPage, int pages) {
+void detailFooter(toybox::Screen& s, fui::Rect footer, const DetailModel& m, int bodyPage, int pages, int aiPage,
+                  int aiPages) {
   const int width = std::min(int(footer.width), 500);
   const auto band = makeRect(footer.x + (footer.width - width) / 2, footer.y, width, footer.height);
   const int sideWidth = m.quoteCount >= 100 ? 108 : 98;
   const int16_t pagerInset = m.quoteCount > 1 ? sideWidth + 5 : 0;
-  if (pages > 1)
+  const bool hasAi = m.aiText && *m.aiText;
+  // When a cached inline explanation is shown, the footer pager drives the
+  // explanation box (usually longer than the sentence) instead of the body.
+  if (hasAi && aiPages > 1)
+    pageui::build(s, band.inset({0, pagerInset, 0, pagerInset}), aiPage + 1, aiPages, AiExplainPage, -1,
+                  AiExplainPage, 1);
+  else if (!hasAi && pages > 1)
     pageui::build(s, band.inset({0, pagerInset, 0, pagerInset}), bodyPage + 1, pages, TextPage, -1, TextPage, 1);
   if (m.quoteCount < 2) return;
   const char* title = tr(STR_RT_QUOTE);
@@ -476,7 +483,7 @@ void list(toybox::Screen& s, const ListModel& m) {
   }
 }
 
-int detail(toybox::Screen& s, const DetailModel& m, pagedtext::Work& work) {
+int detail(toybox::Screen& s, const DetailModel& m, pagedtext::Work& work, pagedtext::Work* aiWork) {
   pixelui::begin(s);
   pixelui::Header header;
   header.title = tr(STR_QUOTES_APP);
@@ -492,10 +499,64 @@ int detail(toybox::Screen& s, const DetailModel& m, pagedtext::Work& work) {
   const bool hasBody = *m.body;
   const int markHeight = hasBody ? kQuoteMarkHeight : 0;
   const int bodyTop = quoteMetadata(s, b, m);
+  const int lineHeight = std::max(1, int(s.target().lineHeight(kReadingFont)));
+  const bool hasAi = aiWork && m.aiText && *m.aiText;
+
+  // Vertical budget between the metadata card and the footer. When a cached AI
+  // answer exists we reserve roughly 60% for its framed window and give the
+  // sentence the top ~40%, keeping room for both quotation marks.
+  const int avail = footer.y - bodyTop - 6;
+  int aiPages = 1;
+  fui::Rect aiBox;
+  if (hasAi) {
+    int aiH = avail * 3 / 5;
+    const int minSentence = 2 * markHeight + 2 * lineHeight + 6;
+    const int minAi = 2 * lineHeight + 8;
+    const int maxAi = avail - minSentence;
+    if (maxAi >= minAi)
+      aiH = std::clamp(aiH, minAi, maxAi);
+    else
+      aiH = 0;  // not enough room for both the sentence and the answer box
+    if (aiH > 0) {
+      const int aiTop = footer.y - aiH;
+      aiBox = makeRect(passage.x, aiTop, passage.width, aiH);
+      // The framed window: border, "AI Explain" title, a page counter and the
+      // paginated answer. Chinese glyphs come from the CJK fallback that
+      // ToyboxFonts binds onto kReadingFont (see main.cpp / ToyboxFonts.cpp).
+      dashboard::frame(s, aiBox);
+      const int inset = 8;
+      const auto titleBand = makeRect(aiBox.x + inset, aiBox.y + inset, aiBox.width - 2 * inset, lineHeight);
+      pixelui::text(s.target(), titleBand, tr(STR_AI_EXPLAIN), pixelui::kSmall, fui::Color::Black,
+                    fui::TextAlign::Left);
+      const auto textBox = makeRect(aiBox.x + inset, titleBand.bottom() + 4, aiBox.width - 2 * inset,
+                                    aiBox.bottom() - inset - (titleBand.bottom() + 4));
+      int aiPainted = 0;
+      aiPages = pagedtext::draw(s.target(), textBox, m.aiText, kReadingFont, m.aiPage, *aiWork, &aiPainted,
+                                pagedtext::Alignment::Left, pagedtext::Source::InvalidateOnChange);
+      if (m.aiPages) *m.aiPages = aiPages;
+      const int aiPage = std::min(m.aiPage, aiPages - 1);
+      if (aiPage != m.aiPage)
+        pagedtext::draw(s.target(), textBox, m.aiText, kReadingFont, aiPage, *aiWork, &aiPainted,
+                        pagedtext::Alignment::Left, pagedtext::Source::InvalidateOnChange);
+      if (aiPages > 1) {
+        char counter[24];
+        std::snprintf(counter, sizeof(counter), "%d / %d", aiPage + 1, aiPages);
+        pixelui::text(s.target(), makeRect(aiBox.right() - inset - 64, aiBox.y + inset, 64, lineHeight), counter,
+                      pixelui::kSmall, fui::Color::Black, fui::TextAlign::Right);
+      }
+      // Tapping the upper / lower half of the window pages the answer directly.
+      dashboard::hit(s, makeRect(aiBox.x, aiBox.y, aiBox.width, aiBox.height / 2), AiExplainPage, -1);
+      dashboard::hit(s, makeRect(aiBox.x, aiBox.y + aiBox.height / 2, aiBox.width, aiBox.height - aiBox.height / 2),
+                     AiExplainPage, 1);
+    }
+  }
+
+  const int contentBottom = hasAi && aiBox.height > 0 ? aiBox.y - 6 - 2 * markHeight
+                                                      : footer.y - 6 - 2 * markHeight;
   auto content = makeRect(passage.x, bodyTop + (m.bodyPage == 0 ? markHeight : 0), passage.width,
-                          footer.y - bodyTop - 6 - 2 * markHeight);
+                          contentBottom - bodyTop - (m.bodyPage == 0 ? markHeight : 0));
   // Both quote marks and a whole text line must fit above the pager.
-  const auto font = s.target().lineHeight(kReadingFont) <= content.height ? kReadingFont : pixelui::kSmall;
+  const auto font = lineHeight <= content.height ? kReadingFont : pixelui::kSmall;
   int paintedBottom;
   const int pages = pagedtext::draw(s.target(), content, m.body, font, m.bodyPage, work, &paintedBottom, m.alignment,
                                     pagedtext::Source::InvalidateOnChange);
@@ -508,7 +569,7 @@ int detail(toybox::Screen& s, const DetailModel& m, pagedtext::Work& work) {
   if (hasBody && bodyPage == 0) quoteMark(s.target(), makeRect(passage.x, bodyTop, passage.width, markHeight), true);
   if (hasBody && bodyPage == pages - 1)
     quoteMark(s.target(), makeRect(passage.x, paintedBottom, passage.width, markHeight), false);
-  detailFooter(s, footer, m, bodyPage, pages);
+  detailFooter(s, footer, m, bodyPage, pages, m.aiPage, aiPages);
   return pages;
 }
 

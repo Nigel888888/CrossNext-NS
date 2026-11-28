@@ -48,14 +48,15 @@ const char* cleanWordStart(const char* text) {
 ClipSelectionActivity::ClipSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                              std::vector<std::unique_ptr<Page>> pages, const int marginLeft,
                                              const int marginTop, const int initialX, const int initialY,
-                                             const Mode mode)
+                                             const Mode mode, const Intent intent)
     : Activity("ClipSelection", renderer, mappedInput),
       pages(std::move(pages)),
       marginLeft(marginLeft),
       marginTop(marginTop),
       initialX(initialX),
       initialY(initialY),
-      mode(mode) {}
+      mode(mode),
+      intent(intent) {}
 
 void ClipSelectionActivity::onEnter() {
   Activity::onEnter();
@@ -82,8 +83,35 @@ void ClipSelectionActivity::onEnter() {
     }
     selected = rangeStart = hit;
     ignoreInitialTouch = true;
+    // Long-press opens a whole-sentence selection: grow around the tapped word
+    // to the sentence boundaries (period / paragraph), without cutting the
+    // sentence short. Double-tap keeps the single word for Translate / Define.
+    if (intent == Intent::Sentence) expandToSentence();
   }
   requestUpdate();
+}
+
+void ClipSelectionActivity::expandToSentence() {
+  if (rangeStart < 0 || wordCount == 0) return;
+  int first = std::min(rangeStart, selected);
+  int last = std::max(rangeStart, selected);
+
+  // Grow backwards: stop after a word ending in sentence-ending punctuation,
+  // or at a paragraph boundary. Keep the boundary word itself selected.
+  while (first > 0) {
+    const int previous = first - 1;
+    const bool endsSentence = words[previous].text && vocabulary::sentenceEnd(words[previous].text);
+    if (words[first].paragraphStart || endsSentence) break;
+    first = previous;
+  }
+  // Grow forwards: include the word that ends the sentence, then stop.
+  while (last + 1 < static_cast<int>(wordCount)) {
+    const bool endsSentence = words[last].text && vocabulary::sentenceEnd(words[last].text);
+    if (endsSentence || words[last + 1].paragraphStart) break;
+    ++last;
+  }
+  rangeStart = first;
+  selected = last;
 }
 
 bool ClipSelectionActivity::extractWords() {
@@ -353,6 +381,11 @@ bool ClipSelectionActivity::buildSelectedText(const int first, const int last, s
 }
 
 int ClipSelectionActivity::selectionActionCount() const {
+  // Explicit intents from the reader gestures take priority over the geometric
+  // guess so long-press always offers sentence actions and double-tap always
+  // offers word actions.
+  if (intent == Intent::Sentence) return 1;
+  if (intent == Intent::Word) return 2;
   if (rangeStart < 0) return 2;
   const int first = std::min(rangeStart, selected), last = std::max(rangeStart, selected);
   uint32_t start = UINT32_MAX, end = 0;

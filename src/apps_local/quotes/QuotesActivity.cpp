@@ -122,6 +122,29 @@ bool QuotesActivity::readQuote(int slot) {
   paragraph.pages = 0;
   return true;
 }
+void QuotesActivity::loadInlineExplain() {
+  // Keyed by the sentence, so the answer saved earlier from the dictionary card
+  // or the AI page is reused here with no network request.
+  inlineExplain[0] = 0;
+  hasInlineExplain = false;
+  inlinePage = 0;
+  inlinePages = 1;
+  inlineWork = pagedtext::Work{};
+  if (!quote.body || !*quote.body) return;
+  std::string cached;
+  if (!AiExplainCache::get(quote.body, cached) || cached.empty()) return;
+  std::snprintf(inlineExplain, sizeof(inlineExplain), "%s", cached.c_str());
+  hasInlineExplain = true;
+  quoteGlyphsReady = false;  // re-prime the face for the answer's Chinese glyphs
+}
+void QuotesActivity::turnInline(int step) {
+  if (!hasInlineExplain || inlinePages <= 1) return;
+  const int next = std::clamp(inlinePage + step, 0, inlinePages - 1);
+  if (next == inlinePage) return;
+  inlinePage = next;
+  interactionsReady = false;
+  requestUpdate();
+}
 void QuotesActivity::recordQuote() {
   const uint32_t end = scanOffset;
   const int slot = count < quotes::kMax ? (oldest + count++) % quotes::kMax : oldest;
@@ -184,6 +207,7 @@ void QuotesActivity::refresh(bool rebuildIndex, bool repaint) {
   if (!visibleCount && (view == View::Detail || view == View::Confirm || view == View::AiExplain)) view = View::List;
   if (view == View::Detail || view == View::Confirm || view == View::AiExplain) {
     if (visibleCount && !readQuote(visible[selection])) fail();
+    if (view == View::Detail) loadInlineExplain();
     return;
   }
   const int cap = cachedCapacity;
@@ -262,7 +286,9 @@ void QuotesActivity::turn(int step) {
     return;
   }
   if (view == View::Detail) {
-    if (bodyPages > 1)
+    if (hasInlineExplain && inlinePages > 1)
+      turnInline(step);
+    else if (bodyPages > 1)
       turnText(step);
     else
       turnQuote(step);
@@ -282,10 +308,12 @@ void QuotesActivity::back() {
     return;
   }
   if (view == View::Confirm || view == View::TextSettings || view == View::AiExplain) {
-    if (view == View::AiExplain)
+    const bool fromAi = view == View::AiExplain;
+    if (fromAi)
       view = View::Detail;
     else
       view = view == View::TextSettings ? textSettingsOrigin : View::Detail;
+    if (fromAi) loadInlineExplain();  // pick up an answer just generated on the AI page
     navigation.clear();
     interactionsReady = false;
     requestUpdate();
@@ -482,6 +510,9 @@ void QuotesActivity::route(int action, int value) {
       break;
     case quotesui::TextPage:
       turnText(value);
+      return;
+    case quotesui::AiExplainPage:
+      if (view == View::Detail) turnInline(value);
       return;
     case quotesui::QuotePage:
       turnQuote(value);
@@ -697,6 +728,9 @@ void QuotesActivity::render(RenderLock&&) {
     if (!quoteFontId) updateQuoteFont();
     if (!quoteGlyphsReady) {
       renderer.ensureSdCardFontReady(quoteFontId, quote.body, 0x01);
+      // The inline AI answer carries Chinese text: prime the chosen face for
+      // those glyphs too (missing glyphs fall back to the built-in CJK face).
+      if (hasInlineExplain) renderer.ensureSdCardFontReady(quoteFontId, inlineExplain, 0x01);
       quoteGlyphsReady = true;
     }
     target.setFont(readingui::kReadingFont, quoteFontId);
@@ -733,7 +767,10 @@ void QuotesActivity::render(RenderLock&&) {
     m.alignment = static_cast<pagedtext::Alignment>(SETTINGS.quoteTextAlignment);
     m.favorite = entries[visible[selection]].flags & quotes::kFavorite;
     m.aiEnabled = true;  // show the "AI" chip
-    bodyPages = quotesui::detail(s, m, paragraph);
+    m.aiText = hasInlineExplain ? inlineExplain : "";
+    m.aiPage = inlinePage;
+    m.aiPages = &inlinePages;
+    bodyPages = quotesui::detail(s, m, paragraph, &inlineWork);
     if (bodyPage >= bodyPages) {
       bodyPage = bodyPages - 1;
       requestUpdate();
@@ -787,7 +824,8 @@ void QuotesActivity::render(RenderLock&&) {
 uint32_t QuotesActivity::surfaceMeaning() const {
   return (uint32_t(view) << 28) ^ (uint32_t(options.isActive()) << 27) ^ (uint32_t(bookFavoritesOnly) << 26) ^
          (uint32_t(tab) << 24) ^ (uint32_t(oldFirst) << 23) ^ (uint32_t(bodyPage) << 16) ^ (uint32_t(listPage) << 12) ^
-         uint32_t(selection) ^ (uint32_t(selectedBook) ^ uint32_t(selectedBook >> 32));
+         uint32_t(selection) ^ (uint32_t(selectedBook) ^ uint32_t(selectedBook >> 32)) ^
+         (uint32_t(inlinePage) * 0x9E3779B9u) ^ (uint32_t(hasInlineExplain) * 0x85EBCA6Bu);
 }
 
 // ---------------------------------------------------------------------------

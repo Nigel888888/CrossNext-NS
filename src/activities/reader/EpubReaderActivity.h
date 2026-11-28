@@ -97,6 +97,15 @@ class EpubReaderActivity final : public ReaderActivity {
   unsigned long pageTurnDuration = 0UL;
   int8_t pendingManualTurn = 0;
   bool pendingManualTurnTouch = false;
+  // Screen double-tap -> word selection (Translate / Define). The first tap is
+  // held briefly so a second tap can cancel the page turn instead of turning.
+  unsigned long firstTapAt = 0UL;
+  int firstTapX = 0;
+  int firstTapY = 0;
+  bool firstTapPending = false;
+  int8_t firstTapDirection = 0;
+  static constexpr unsigned long DOUBLE_TAP_WINDOW_MS = 350;
+  static constexpr int DOUBLE_TAP_SLOP_PX = 48;
   bool pendingPercentJump = false;
   float pendingSpineProgress = 0.0f;
   bool pendingScreenshot = false;
@@ -264,7 +273,8 @@ class EpubReaderActivity final : public ReaderActivity {
   void openFootnoteSelect(bool reopenMenuOnCancel);
   void openDictionaryWordSelect();
   void startClipSelection(int initialX = -1, int initialY = -1,
-                          ClipSelectionActivity::Mode mode = ClipSelectionActivity::Mode::Clip);
+                          ClipSelectionActivity::Mode mode = ClipSelectionActivity::Mode::Clip,
+                          ClipSelectionActivity::Intent intent = ClipSelectionActivity::Intent::Auto);
   int clippingAtPoint(const Page& page, int x, int y) const;
   void openClippings();
   void applyProgressChange(const ProgressChangeResult& progress);

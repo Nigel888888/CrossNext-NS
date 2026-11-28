@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <functional>
 #include <iterator>
 #include <limits>
@@ -392,6 +393,8 @@ void EpubReaderActivity::openReaderMenu() {
   ensureCompletionStatus();
   releasePageReuse();
   pendingManualTurn = 0;
+  firstTapPending = false;
+  firstTapAt = 0;
   if (usesToolbarMenu()) {
     // Reached from a child activity's result handler (footnotes, bookmarks,
     // go-to-percent... cancelled back to the menu), so the framebuffer holds
@@ -456,7 +459,8 @@ void EpubReaderActivity::openDictionaryWordSelect() {
 }
 
 void EpubReaderActivity::startClipSelection(const int initialX, const int initialY,
-                                            const ClipSelectionActivity::Mode mode) {
+                                            const ClipSelectionActivity::Mode mode,
+                                            const ClipSelectionActivity::Intent intent) {
   std::optional<RenderLock> lock;
   if (!RenderLock::heldByCurrentTask()) lock.emplace();
   releasePageReuse();
@@ -511,7 +515,7 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
   std::string author = epub->getAuthor();
 
   auto activity = makeUniqueNoThrow<ClipSelectionActivity>(renderer, mappedInput, std::move(pages), marginLeft,
-                                                           marginTop, initialX, initialY, mode);
+                                                           marginTop, initialX, initialY, mode, intent);
   if (!activity) {
     LOG_ERR("CLIP", "Failed to allocate clipping selection activity");
     requestUpdate();
@@ -816,8 +820,47 @@ void EpubReaderActivity::loop() {
     pendingReadFolderMove = false;
   }
 
-  const auto touch =
+  auto touch =
       ReaderUtils::detectTouchPageTurn(renderer, mappedInput, ReaderUtils::isRtlBookLanguage(epub->getLanguage()));
+
+  // Screen double-tap -> word actions (Translate / Define). A screen tap that
+  // would turn the page is held for a short window: a second nearby tap cancels
+  // the turn and opens word selection at that point. Physical/button turns and
+  // swipes are untouched.
+  if (!atEndOfBook && SETTINGS.touchReaderControls && touch.tapped) {
+    const unsigned long now = millis();
+    const bool nearby = firstTapPending && std::abs(touch.tapX - firstTapX) <= DOUBLE_TAP_SLOP_PX &&
+                        std::abs(touch.tapY - firstTapY) <= DOUBLE_TAP_SLOP_PX;
+    if (nearby && (now - firstTapAt) <= DOUBLE_TAP_WINDOW_MS) {
+      // Double tap: cancel the pending page turn and select the word.
+      firstTapPending = false;
+      firstTapAt = 0;
+      touch.prev = touch.next = false;
+      startClipSelection(touch.tapX, touch.tapY, ClipSelectionActivity::Mode::Lookup,
+                         ClipSelectionActivity::Intent::Word);
+      return;
+    }
+    // Start (or restart) the single-tap window; hold the turn until it expires.
+    firstTapPending = true;
+    firstTapAt = now;
+    firstTapX = touch.tapX;
+    firstTapY = touch.tapY;
+    firstTapDirection = touch.prev ? -1 : (touch.next ? 1 : 0);
+    touch.prev = touch.next = false;
+  } else if (firstTapPending) {
+    const unsigned long now = millis();
+    if (touch.prev || touch.next) {
+      // A swipe arrived while a tap was pending: it supersedes the held turn.
+      firstTapPending = false;
+      firstTapAt = 0;
+    } else if ((now - firstTapAt) > DOUBLE_TAP_WINDOW_MS) {
+      // Window elapsed with no second tap -> release the held page turn.
+      touch.prev = firstTapDirection < 0;
+      touch.next = firstTapDirection > 0;
+      firstTapPending = false;
+      firstTapAt = 0;
+    }
+  }
 
   if (showBookmarkMessage && (millis() - bookmarkMessageTime) >= ReaderUtils::BOOKMARK_MESSAGE_DURATION_MS) {
     showBookmarkMessage = false;
@@ -860,7 +903,11 @@ void EpubReaderActivity::loop() {
   if (!atEndOfBook && SETTINGS.touchReaderControls && mappedInput.wasScreenLongPress(selectionX, selectionY)) {
     automaticPageTurnActive = false;
     pendingManualTurn = 0;
-    startClipSelection(selectionX, selectionY);
+    firstTapPending = false;
+    firstTapAt = 0;
+    // Long press selects the whole sentence and offers Save quote / AI explain.
+    startClipSelection(selectionX, selectionY, ClipSelectionActivity::Mode::Clip,
+                       ClipSelectionActivity::Intent::Sentence);
     return;
   }
 
@@ -1764,6 +1811,9 @@ std::optional<uint32_t> EpubReaderActivity::nextLoopWakeDelayMs(const uint32_t n
   if (showDictionaryMessage) next.after(dictionaryMessageTime, ReaderUtils::BOOKMARK_MESSAGE_DURATION_MS);
   if (showClippingMessage) next.after(clippingMessageTime, ReaderUtils::BOOKMARK_MESSAGE_DURATION_MS);
   if (pendingManualTurn != 0) next.after(lastPageTurnTime, 200);
+  // Wake exactly when the single-tap window closes so the held page turn fires
+  // promptly if no second tap arrived.
+  if (firstTapPending) next.after(firstTapAt, DOUBLE_TAP_WINDOW_MS);
   if (canQueueNextPagePrefetch()) next.after(pageReadyAt, PREFETCH_IDLE_MS);
   return next.delayMs();
 }

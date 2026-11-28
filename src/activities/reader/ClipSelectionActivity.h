@@ -17,10 +17,13 @@
 class ClipSelectionActivity final : public Activity {
  public:
   enum class Mode : uint8_t { Clip, Lookup };
+  // How the selection was opened. Long-press opens a whole sentence (save quote
+  // / AI explain); double-tap opens a single word (translate / define).
+  enum class Intent : uint8_t { Auto, Sentence, Word };
 
   ClipSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                         std::vector<std::unique_ptr<Page>> pages, int marginLeft, int marginTop, int initialX = -1,
-                        int initialY = -1, Mode mode = Mode::Clip);
+                        int initialY = -1, Mode mode = Mode::Clip, Intent intent = Intent::Auto);
 
   void onEnter() override;
   void loop() override;
@@ -72,6 +75,7 @@ class ClipSelectionActivity final : public Activity {
   int selectionActionCount() const;
   int actionCount() const;
   ClippingResult::Action selectionAction(int index) const;
+  void expandToSentence();
   int selectionTop() const;
   int textOffset() const;
   int textXOffset() const;
@@ -91,6 +95,7 @@ class ClipSelectionActivity final : public Activity {
   const int initialX;
   const int initialY;
   const Mode mode;
+  const Intent intent;
   OptionPopup actionPopup;
   // ponytail: retain 16 button frames during refresh; increase only if overflow is observed.
   std::array<uint8_t, 16> pendingButtons{};

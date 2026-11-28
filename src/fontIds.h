@@ -12,6 +12,8 @@
 #define UI_10_FONT_ID (1322569422)
 #define UI_12_FONT_ID (1831230762)
 #define SMALL_FONT_ID (1465627787)
+// Built-in compressed CJK fallback face (see builtinFonts/cjk_builtin_14.h).
+#define CJK_BUILTIN_FONT_ID (0x434A4B42)
 
 // Font ID 0 is reserved as the "not found" sentinel.
 // Guard against any hash accidentally producing 0.

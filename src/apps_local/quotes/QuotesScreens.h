@@ -21,7 +21,8 @@ enum : fui::ActionId {
   Cancel,
   Back,
   BookTab,
-  AiExplain
+  AiExplain,
+  AiExplainPage
 };
 struct Row {
   char title[192]{}, author[128]{}, preview[320]{};
@@ -55,7 +56,14 @@ struct DetailModel {
   pagedtext::Alignment alignment = pagedtext::Alignment::Left;
   bool favorite = false;
   bool aiEnabled = false;  // show the "AI" chip in the detail header
+  // Inline AI explanation rendered in a framed box beneath the sentence. Empty
+  // aiText means no cached answer exists -> no box is drawn.
+  const char* aiText = "";
+  int aiPage = 0;
+  int* aiPages = nullptr;  // out: total pages of the inline explanation
 };
-int detail(toybox::Screen&, const DetailModel&, pagedtext::Work&);
+// Returns the number of body pages. aiWork is optional; when supplied and
+// m.aiText is non-empty the framed explanation box is drawn from it.
+int detail(toybox::Screen&, const DetailModel&, pagedtext::Work&, pagedtext::Work* aiWork = nullptr);
 void message(toybox::Screen&, const char*, bool confirm = false);
 }  // namespace quotesui

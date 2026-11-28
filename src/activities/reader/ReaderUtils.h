@@ -89,6 +89,9 @@ struct TouchPageTurn {
   bool prev;
   bool next;
   unsigned long heldMs;
+  bool tapped = false;  // a screen tap (not a swipe) was consumed
+  int tapX = 0;         // logical coordinates of that tap
+  int tapY = 0;
 };
 
 inline TouchPageTurn detectTouchPageTurn(const GfxRenderer& renderer, const MappedInputManager& input,
@@ -117,6 +120,9 @@ inline TouchPageTurn detectTouchPageTurn(const GfxRenderer& renderer, const Mapp
   if (!input.wasScreenTapped(x, y)) {
     return result;
   }
+  result.tapped = true;
+  result.tapX = x;
+  result.tapY = y;
 
   const int width = renderer.getScreenWidth();
   if (!nextTaps && !prevTaps) return result;

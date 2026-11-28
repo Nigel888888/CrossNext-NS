@@ -21,6 +21,7 @@
 #include "checkers/DraughtsActivity.h"
 #include "chess/ChessActivity.h"
 #include "connectfour/ConnectFourActivity.h"
+#include "agenda/AgendaActivity.h"
 #include "flashcards/FlashcardsActivity.h"
 #include "focus/FocusActivity.h"
 #include "forehead/ForeheadActivity.h"
@@ -85,6 +86,7 @@ constexpr shelf::Item kApps[] = {
     {"POMODORO", &appicons::Pomodoro40, &PomodoroActivity::create},
     {"WALLPAPERS", &appicons::Wallpapers40, &WallpapersActivity::create},
     {"QUOTES", &appicons::Quotes40, &QuotesActivity::create},
+    {"AGENDA", &appicons::Calendar40, &AgendaActivity::create},
     {"FLASHCARDS", &appicons::Flashcards40, &FlashcardsActivity::create},
     {"WORDS", &appicons::Words40, &WordsActivity::create},
     {"CALENDAR", &appicons::Calendar40, &ToolsActivity::calendar},

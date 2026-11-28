@@ -40,6 +40,14 @@ class QuotesActivity final : public Activity {
   char aiText[8192]{};
   char aiSource[2048]{};  // sentence captured at request start (stable cache key)
   pagedtext::Work aiWork;
+  // Cached explanation shown inline beneath the sentence in the Detail view.
+  // Loaded per-quote from AiExplainCache so re-visiting a sentence needs no tap.
+  char inlineExplain[8192]{};
+  pagedtext::Work inlineWork;
+  bool hasInlineExplain = false;
+  int inlinePage = 0, inlinePages = 1;
+  void loadInlineExplain();
+  void turnInline(int step);
   void recordQuote();
   bool readQuote(int);
   void rebuild();
