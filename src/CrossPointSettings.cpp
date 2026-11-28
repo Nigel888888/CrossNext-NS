@@ -132,7 +132,7 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   doc["readingFormats"] = readingFormats;
   doc["homeLayout"] = homeLayout;
   doc["homeCoverLoadingMask"] = homeCoverLoadingMask;
-  doc["homeLayoutVersion"] = 2;
+  doc["homeLayoutVersion"] = 3;
   doc["interfaceThemeStyle"] = interfaceThemeStyle;
   doc["interfaceHeaderColor"] = interfaceHeaderColor;
   auto themeOverrides = doc["interfaceThemeOverrides"].to<JsonArray>();
@@ -381,17 +381,16 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc) {
   libraryFileTypes = uint8_t(doc["libraryFileTypes"] | 15) & 15;
   weekStartsSunday = (doc["weekStartsSunday"] | 0) == 1 ? 1 : 0;
   readingFormats = uint8_t(doc["readingFormats"] | 7) & 63;
-  homeLayout = uint8_t(doc["homeLayout"] | HOME_FRAMED);
+  // NSReaderOS build: force the redesigned framed home on every boot. Older
+  // devices may have a saved Carousel/Bookshelf layout that would otherwise
+  // bypass the new NSReaderOS drawing branch entirely.
+  if (uint8_t(doc["homeLayout"] | HOME_FRAMED) != HOME_FRAMED || (doc["homeLayoutVersion"] | 0) < 3) {
+    needsResave = true;
+  }
+  homeLayout = HOME_FRAMED;
   const int coverMask = doc["homeCoverLoadingMask"] | int(1u << HOME_LICORICE);
   homeCoverLoadingMask =
       coverMask >= 0 && coverMask < (1 << HOME_LAYOUT_COUNT) ? uint8_t(coverMask) : uint8_t(1u << HOME_LICORICE);
-  // The retired third layout migrates to the remaining carousel.
-  if (homeLayout == HOME_BOOX && (doc["homeLayoutVersion"] | 0) < 2) {
-    homeLayout = HOME_CAROUSEL;
-    needsResave = true;
-  } else if (homeLayout >= HOME_LAYOUT_COUNT) {
-    homeLayout = HOME_FRAMED;
-  }
   fontWeight = clamp(doc["fontWeight"] | (uint8_t)FONT_WEIGHT_REGULAR, FONT_WEIGHT_COUNT, FONT_WEIGHT_REGULAR);
 
   // Font family — uses dynamic getter/setter in SettingsList so the generic loop skips it.

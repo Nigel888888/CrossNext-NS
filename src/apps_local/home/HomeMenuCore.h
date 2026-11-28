@@ -28,7 +28,7 @@ constexpr uint8_t kPluginFolder = 2;
 // NSReaderOS build: 4-tab navigation (Home / Library / Apps / Settings).
 // Bumping the magic/version invalidates saved 7-tab layouts so existing
 // devices migrate to the new four-tab default instead of keeping dead entries.
-constexpr char kSaveVersion = '5';
+constexpr char kSaveVersion = '6';
 constexpr size_t kLabelBytes = 49;
 constexpr size_t kItemBytes = 64;
 constexpr size_t kLegacySaveBytes = 416;
