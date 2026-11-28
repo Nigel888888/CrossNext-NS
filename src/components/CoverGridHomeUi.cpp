@@ -28,6 +28,7 @@
 #include "../apps_local/home/LicoriceLayout.h"
 #include "../apps_local/reading/ReadingStatsStore.h"
 #include "../apps_local/ui/PixelText.h"
+#include "NsHomeUi.h"
 #include "../apps_local/ui/ToyboxFonts.h"
 #include "../util/DateFormat.h"
 #include "MappedInputManager.h"
@@ -242,6 +243,18 @@ void CoverGridHomeUi::draw(UiScreen& screen) {
                                               static_cast<int16_t>(renderer.getScreenHeight() - body.bottom()),
                                               body.x});
   auto tabRect = geometry.tabs;
+  // NSReaderOS-style three-band home on the default Framed layout: wallpaper
+  // banner, month calendar and a Now/Recent reading footer. The bottom tab bar
+  // stays exactly as before so navigation/cover preloading are untouched.
+  if (SETTINGS.homeLayout == CrossPointSettings::HOME_FRAMED) {
+    nshome::draw(renderer, body.x, body.y, body.width, body.height, *books);
+    tabRect.x = body.x + 12;
+    tabRect.width = body.width - 24;
+    drawTabs(screen, tabRect);
+    drawHeaderBand();
+    allCoversReady = true;
+    return;
+  }
   if (loadingShell) {
     allCoversReady = false;
     const auto featured = screen.takeTop(geometry.featuredHeight, theme.spaceSm);

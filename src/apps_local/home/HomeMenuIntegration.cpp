@@ -36,7 +36,8 @@ const char* label(Id id, bool plugins) {
     case Id::Settings:
       return tr(STR_SETTINGS_TITLE);
     case Id::Games:
-      return tr(STR_HOME_GAMES);
+      // Repurposed as the "Home" tab: games were removed from this build.
+      return tr(STR_NSHOME_TITLE);
     case Id::Apps:
       return tr(STR_HOME_APPS);
     case Id::Transfer:
@@ -68,7 +69,7 @@ homeui::Icon icon(Id id) {
     case Id::Settings:
       return homeui::Icon::Settings;
     case Id::Games:
-      return homeui::Icon::Games;
+      return homeui::Icon::Home;
     case Id::Apps:
       return homeui::Icon::Apps;
     case Id::Transfer:

@@ -11,76 +11,47 @@
 #include <string>
 
 #include "../activities/ActivityManager.h"
+#include "../activities/home/FileBrowserActivity.h"
+#include "../activities/network/CrossPointWebServerActivity.h"
 #include "ShelfFolderActivity.h"
 #include "ShelfHidden.h"
 #include "ShelfOrder.h"
 #include "ShelfState.h"
-#include "battleship/BattleshipActivity.h"
-#include "calculator/CalculatorActivity.h"
-#include "carnivoro/CarnivoroActivity.h"
-#include "checkers/DraughtsActivity.h"
-#include "chess/ChessActivity.h"
-#include "connectfour/ConnectFourActivity.h"
 #include "agenda/AgendaActivity.h"
+#include "calculator/CalculatorActivity.h"
 #include "flashcards/FlashcardsActivity.h"
 #include "focus/FocusActivity.h"
 #include "forehead/ForeheadActivity.h"
-#include "game2048/Game2048Activity.h"
-#include "go/GoActivity.h"
-#include "habits/HabitsActivity.h"
 #include "hackernews/HackerNewsActivity.h"
-#include "hearts/HeartsActivity.h"
 #include "instapaper/InstapaperActivity.h"
-#include "intercept/InterceptActivity.h"
-#include "minesweeper/MinesweeperActivity.h"
-#include "murdle/MurdleActivity.h"
 #include "notes/NotesActivity.h"
-#include "pet/PetActivity.h"
-#include "picross/PicrossActivity.h"
 #include "player/PlayerActivity.h"
-#include "pocketgames/PocketGamesActivity.h"
 #include "pomodoro/PomodoroActivity.h"
-#include "quest/ReadingQuestActivity.h"
 #include "quotes/QuotesActivity.h"
-#include "solitaire/SolitaireActivity.h"
 #include "study/StudyActivity.h"
-#include "sudoku/SudokuActivity.h"
 #include "tools/ToolsActivity.h"
 #include "toybattle/ToyBattleActivity.h"
 #include "ui/AppMenuIcons.h"
-#include "ui/GameMenuIcons.h"
 #include "ui/NavigationIcons.h"
 #include "wallpapers/WallpapersActivity.h"
 #include "wikipedia/WikipediaActivity.h"
-#include "wordle/WordleActivity.h"
 #include "words/WordsActivity.h"
 #include "xkcd/XkcdActivity.h"
 
 namespace {
 
-// Menu artwork uses upright flash masks; game boards own their own art.
-constexpr shelf::Item kGames[] = {
-    {"CHESS", &gameicons::Chess40, &ChessActivity::create},
-    {"CHECKERS", &gameicons::Checkers40, &DraughtsActivity::create},
-    {"GO", &gameicons::Go40, &GoActivity::create},
-    {"MINESWEEPER", &gameicons::Minesweeper40, &MinesweeperActivity::create},
-    {"PICROSS", &gameicons::Picross40, &PicrossActivity::create},
-    {"WORDLE", &gameicons::Wordle40, &WordleActivity::create},
-    {"2048", &gameicons::Game204840, &Game2048Activity::create},
-    {"THE INTERCEPT", &gameicons::Intercept40, &InterceptActivity::create},
-    {"BATTLESHIP", &gameicons::Battleship40, &BattleshipActivity::create},
-    {"SOLITAIRE", &gameicons::Solitaire40, &SolitaireActivity::create},
-    {"HEARTS", &gameicons::Hearts40, &HeartsActivity::create},
-    {"MURDLE", &gameicons::Murdle40, &MurdleActivity::create},
-    {"CARNIVORO", &gameicons::Carnivoro40, &CarnivoroActivity::create},
-    {"CONNECT FOUR", &gameicons::ConnectFour40, &ConnectFourActivity::create},
-    {"SUDOKU", &gameicons::Sudoku40, &SudokuActivity::create},
-    {"OTHELLO", &navicons::Othello32, &PocketGamesActivity::createOthello},
-};
+// NSReaderOS build: games removed. File browser and file transfer moved here
+// from the navigation bar; both have a (renderer, mappedInput, ...) constructor
+// so a small lambda adapters them to the shelf factory signature.
 constexpr shelf::Item kApps[] = {
-    {"READING QUEST", &appicons::ReadingQuest40, &ReadingQuestActivity::create},
-    {"PET", &appicons::Pet40, &PetActivity::create},
-    {"HABITS", &appicons::Habits40, &HabitsActivity::create},
+    {"BROWSE FILES", &appicons::Notes40,
+     [](GfxRenderer& r, MappedInputManager& i) -> std::unique_ptr<Activity> {
+       return std::make_unique<FileBrowserActivity>(r, i);
+     }},
+    {"FILE TRANSFER", &appicons::Wallpapers40,
+     [](GfxRenderer& r, MappedInputManager& i) -> std::unique_ptr<Activity> {
+       return std::make_unique<CrossPointWebServerActivity>(r, i);
+     }},
     {"TO DO LIST", &appicons::TodoList40, &NotesActivity::createTodo},
     {"NOTES", &appicons::Notes40, &NotesActivity::create},
     {"POMODORO", &appicons::Pomodoro40, &PomodoroActivity::create},
@@ -96,12 +67,9 @@ constexpr shelf::Item kApps[] = {
     {"CALCULATOR", &appicons::Calculator40, &CalculatorActivity::create},
 };
 
-// The two rows Home grows, in reading order. Titles are Title Case because
-// these sit in upstream's Home list and have to look like it; the folder screen
-// shouts its own header, which is our side of the line. A third folder is one row here and
-// nothing else: the Home hook counts this table rather than knowing its length.
+// Only the Apps folder remains: games are gone and Files/Transfer live inside
+// Apps now. A single folder keeps the Home shelf to one row.
 constexpr shelf::Folder kFolders[] = {
-    {"Games", UIIcon::Games, &navicons::Gear32, kGames, static_cast<int>(sizeof(kGames) / sizeof(shelf::Item))},
     {"Apps", UIIcon::Apps, &navicons::Gear32, kApps, static_cast<int>(sizeof(kApps) / sizeof(shelf::Item))},
 };
 
@@ -439,6 +407,8 @@ const char* label(const char* stableTitle) {
   if (std::strcmp(stableTitle, "TO DO LIST") == 0) return tr(STR_UI_TO_DO_LIST_D61BE9);
   if (std::strcmp(stableTitle, "NOTES") == 0) return tr(STR_UI_NOTES_E69FC1);
   if (std::strcmp(stableTitle, "HABITS") == 0) return tr(STR_UI_HABITS_630758);
+  if (std::strcmp(stableTitle, "BROWSE FILES") == 0) return tr(STR_BROWSE_FILES);
+  if (std::strcmp(stableTitle, "FILE TRANSFER") == 0) return tr(STR_FILE_TRANSFER);
   if (std::strcmp(stableTitle, "Games") == 0) return tr(STR_SHORT_GAMES);
   if (std::strcmp(stableTitle, "Apps") == 0) return tr(STR_HOME_APPS);
   return stableTitle;

@@ -25,7 +25,10 @@ constexpr int kBaseCount = static_cast<int>(Id::Shortcut0);
 constexpr int kShortcutCount = kCount - kBaseCount;
 constexpr int kMaxVisible = 7;
 constexpr uint8_t kPluginFolder = 2;
-constexpr char kSaveVersion = '4';
+// NSReaderOS build: 4-tab navigation (Home / Library / Apps / Settings).
+// Bumping the magic/version invalidates saved 7-tab layouts so existing
+// devices migrate to the new four-tab default instead of keeping dead entries.
+constexpr char kSaveVersion = '5';
 constexpr size_t kLabelBytes = 49;
 constexpr size_t kItemBytes = 64;
 constexpr size_t kLegacySaveBytes = 416;
@@ -35,12 +38,14 @@ struct Shortcut {
   char title[kItemBytes]{};
 };
 struct Config {
-  uint16_t visible = 0x7f;
+  // Default four tabs: Home (Id::Games slot, repurposed), Library (Recent),
+  // Apps and Settings. Bits: Games(4) | Recent(1) | Apps(5) | Settings(3) = 0x3a.
+  uint16_t visible = 0x003a;
   char labels[kCount][kLabelBytes]{};
   Shortcut shortcuts[kShortcutCount]{};
-  Id order[kCount] = {Id::Files,     Id::Recent,    Id::Transfer,  Id::Stats,     Id::Games,
-                      Id::Apps,      Id::Services,  Id::Shortcut0, Id::Shortcut1, Id::Shortcut2,
-                      Id::Shortcut3, Id::Shortcut4, Id::Settings};
+  Id order[kCount] = {Id::Games,     Id::Recent,    Id::Apps,      Id::Settings,  Id::Files,
+                      Id::Transfer,  Id::Stats,     Id::Services,  Id::Shortcut0, Id::Shortcut1,
+                      Id::Shortcut2, Id::Shortcut3, Id::Shortcut4};
 };
 bool isShortcut(Id id);
 const Shortcut* shortcut(const Config& config, Id id);

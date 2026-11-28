@@ -24,15 +24,21 @@ class KeyboardEntryActivity : public Activity {
  public:
   explicit KeyboardEntryActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                  std::string title = "Enter Text", std::string initialText = "",
-                                 const size_t maxLength = 0, InputType inputType = InputType::Text)
+                                 const size_t maxLength = 0, InputType inputType = InputType::Text,
+                                 bool backKeyConfirms = false)
       : Activity("KeyboardEntry", renderer, mappedInput),
         title(std::move(title)),
         text(std::move(initialText)),
         maxLength(maxLength),
-        inputType(inputType) {}
+        inputType(inputType),
+        backKeyConfirms(backKeyConfirms) {}
 
   void onEnter() override;
   void setCenteredText(bool centered) { centerInputText = centered; }
+  // When true, the physical Return/Back key commits the typed text instead of
+  // cancelling. Used only by flows whose primary action is "paste a URL then
+  // press Return" (TickTick subscription); other keyboards keep Back=cancel.
+  void setBackKeyConfirms(bool value) { backKeyConfirms = value; }
   void setPasswordVisible(bool visible) { passwordVisible = inputType == InputType::Password && visible; }
   void onExit() override;
   void loop() override;
@@ -44,6 +50,7 @@ class KeyboardEntryActivity : public Activity {
   std::string text;
   size_t maxLength;
   InputType inputType;
+  bool backKeyConfirms = false;
   bool passwordVisible = false;
 
   ButtonNavigator buttonNavigator;

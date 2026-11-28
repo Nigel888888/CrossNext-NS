@@ -38,7 +38,7 @@ class AgendaActivity final : public Activity {
 
  private:
   enum class View : uint8_t { Today, Week, All, Detail };
-  enum class Phase : uint8_t { Idle, FetchRequested, Fetching };
+  enum class Phase : uint8_t { Idle, LoadPending, FetchRequested, Fetching };
 
   struct Row {
     std::string title;

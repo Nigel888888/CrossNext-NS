@@ -3,9 +3,11 @@
 #include <GfxRenderer.h>
 #include <I18n.h>
 
+#include <algorithm>
+
 #include "apps_local/ui/ToyboxFonts.h"
 #include "fontIds.h"
-#include "images/Logo120.h"
+#include "images/BootWallpaper.h"
 
 void BootActivity::onEnter() {
   Activity::onEnter();
@@ -14,10 +16,11 @@ void BootActivity::onEnter() {
   const auto pageHeight = renderer.getScreenHeight();
 
   renderer.clearScreen();
-  toybox::ensureFonts(renderer);
-  renderer.drawImage(Logo120, (pageWidth - 120) / 2, pageHeight / 2 - 90, 120, 120);
-  renderer.drawCenteredText(toybox::kUiFontId, pageHeight / 2 + 42, tr(STR_CROSSNEXT));
-  renderer.drawCenteredText(SMALL_FONT_ID, pageHeight / 2 + 86, tr(STR_BOOTING));
-  renderer.drawCenteredText(SMALL_FONT_ID, pageHeight - 30, CROSSPOINT_VERSION);
+  // NSReaderOS boot wallpaper: 800x480 1-bit image, center-fit to the panel.
+  // The image already carries the "NSReader" wordmark and covers the full
+  // screen, so no separate logo/branding text is drawn on top.
+  renderer.drawImage(BootWallpaper800x480, 0, 0,
+                     std::min<int>(BootWallpaper800x480_WIDTH, pageWidth),
+                     std::min<int>(BootWallpaper800x480_HEIGHT, pageHeight));
   renderer.displayBuffer();
 }

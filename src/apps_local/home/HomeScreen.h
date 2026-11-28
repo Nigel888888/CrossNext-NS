@@ -9,7 +9,7 @@ namespace fui = freeink::ui;
 
 constexpr int kMaxRows = 8;
 enum class Style : uint8_t { Framed, Carousel, Boox };
-enum class Icon { Files, Library, Transfer, Settings, Plugins, Games, Apps, Stats, Gear };
+enum class Icon { Files, Library, Transfer, Settings, Plugins, Games, Apps, Stats, Gear, Home };
 struct Row {
   char label[96]{};
   char brief[32]{};

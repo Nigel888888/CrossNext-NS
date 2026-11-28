@@ -137,7 +137,7 @@ uint32_t checksum(const uint8_t* data, size_t length) {
 }
 void encode(const Config& config, uint32_t generation, uint8_t* bytes) {
   std::memset(bytes, 0, kSaveBytes);
-  std::memcpy(bytes, "HMC4", 4);
+  std::memcpy(bytes, "HMC5", 4);
   write32(bytes + 4, generation);
   write32(bytes + 8, config.visible);
   std::memcpy(bytes + 12, config.labels, sizeof(config.labels));
@@ -154,7 +154,7 @@ void encode(const Config& config, uint32_t generation, uint8_t* bytes) {
 }
 bool decode(const uint8_t* bytes, Config& config, uint32_t& generation, size_t length) {
   const bool legacy = length == kLegacySaveBytes && !std::memcmp(bytes, "HMC1", 4);
-  const bool current = length == kSaveBytes && !std::memcmp(bytes, "HMC4", 4);
+  const bool current = length == kSaveBytes && !std::memcmp(bytes, "HMC5", 4);
   const bool ordered = current || (length == kSaveBytes && !std::memcmp(bytes, "HMC3", 4));
   if ((!legacy && !ordered && (length != kSaveBytes || std::memcmp(bytes, "HMC2", 4))) ||
       read32(bytes + length - 4) != checksum(bytes, length - 4))

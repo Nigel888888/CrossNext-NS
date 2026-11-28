@@ -65,6 +65,9 @@ void icon(fui::DrawTarget& target, const fui::Rect rect, Icon kind, bool inverte
     case Icon::Plugins:
       bitmap = fui::bitmapFromIcon(homeicons::Plugins(rect.width));
       break;
+    case Icon::Home:
+      bitmap = fui::bitmapFromIcon(homeicons::Home32);
+      break;
   }
   target.bitmap(rect, bitmap, fui::BitmapMode::Contain, inverted ? white : black);
 }

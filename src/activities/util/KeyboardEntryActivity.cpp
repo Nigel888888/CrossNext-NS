@@ -839,7 +839,13 @@ void KeyboardEntryActivity::loop() {
   }
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
-    onCancel();
+    // Some paste-a-value flows (e.g. the TickTick ICS subscription) treat the
+    // physical Return key as "done". Opt in explicitly so Wi-Fi passwords and
+    // other keyboards keep the conventional Back=cancel behaviour.
+    if (backKeyConfirms && !text.empty() && inputType == InputType::Url)
+      onComplete(text);
+    else
+      onCancel();
   }
 
   if (hintVisible && !cursorMode && millis() - hintShowTime > 4000) {

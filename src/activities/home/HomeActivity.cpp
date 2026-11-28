@@ -401,8 +401,8 @@ void HomeActivity::initializeContent() {
   // the shelf was what we came back from: see shelf::takeHomeReturn().
   if (shelf::takeHomeReturn()) {
     if (const int shelfRow = shelf::lastFolderOnHome(); shelfRow >= 0) {
-      selectorIndex =
-          base + menuItemToIndex(shelfRow == 0 ? HomeMenuItem::GAMES : HomeMenuItem::APPS, hasLibrarySlot());
+      // Only the Apps folder remains (games removed); it is shelf row 0.
+      selectorIndex = base + menuItemToIndex(HomeMenuItem::APPS, hasLibrarySlot());
     }
   }
 
@@ -569,10 +569,15 @@ void HomeActivity::loop() {
         break;
       }
       case HomeMenuItem::GAMES:
-        shelf::openFolder(0, renderer, mappedInput);
+        // Repurposed as the Home tab (games removed): scroll back to the top of
+        // the home panel instead of opening a folder.
+        selectorIndex = 0;
+        menuCursorVisible = false;
+        requestUpdate();
         break;
       case HomeMenuItem::APPS:
-        shelf::openFolder(1, renderer, mappedInput);
+        // Games folder was removed, so Apps is now folder index 0.
+        shelf::openFolder(0, renderer, mappedInput);
         break;
       case HomeMenuItem::NONE: {
         break;

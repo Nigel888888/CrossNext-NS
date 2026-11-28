@@ -121,11 +121,15 @@ void AgendaActivity::onEnter() {
   detailLine = 0;
   loadState();
   loadConfig();
-  if (!gEventsCached) {
-    AgendaStore::loadEvents(gEventsCache);
-    gEventsCached = true;
-  }
   events = gEventsCache;
+  // Defer the first SD read + JSON parse off the entry path. onEnter() runs on
+  // the main task while the shell is still painting; blocking here made the
+  // app feel slow to open. The cache load happens in loop() one frame later.
+  if (!gEventsCached) {
+    phase = Phase::LoadPending;
+    requestUpdate();
+    return;
+  }
   todayOrdinal = agendaTime::currentLocalDay();
   if (view == View::Today) { selected = todaySelected; scrollTop = todayScroll; }
   else if (view == View::Week) { selected = weekSelected; scrollTop = weekScroll; }
@@ -229,7 +233,8 @@ void AgendaActivity::setSubscription() {
         hasSubscription = true;
         showMessage(tr(STR_AGENDA_URL_SAVED));
       },
-      tr(STR_AGENDA_URL_PROMPT), std::string("https://"), AgendaStore::MAX_URL_LENGTH, InputType::Url);
+      tr(STR_AGENDA_URL_PROMPT), std::string("https://"), AgendaStore::MAX_URL_LENGTH, InputType::Url,
+      /*backKeyConfirms=*/true);
 }
 
 void AgendaActivity::openDetail(int index) {
@@ -289,6 +294,24 @@ void AgendaActivity::loop() {
   if (!message.empty() && static_cast<long>(millis() - messageUntil) >= 0) {
     message.clear();
     requestUpdate();
+  }
+
+  if (phase == Phase::LoadPending) {
+    // Deferred first cache load: the shell has already painted by now, so a
+    // slow SD read no longer delays opening the app.
+    AgendaStore::loadEvents(gEventsCache);
+    gEventsCached = true;
+    events = gEventsCache;
+    todayOrdinal = agendaTime::currentLocalDay();
+    if (view == View::Today) { selected = todaySelected; scrollTop = todayScroll; }
+    else if (view == View::Week) { selected = weekSelected; scrollTop = weekScroll; }
+    else { selected = allSelected; scrollTop = allScroll; }
+    rebuildRows();
+    if (selected >= static_cast<int>(rows.size()))
+      selected = rows.empty() ? 0 : static_cast<int>(rows.size()) - 1;
+    phase = Phase::Idle;
+    requestUpdate();
+    return;
   }
 
   if (phase == Phase::FetchRequested) {
