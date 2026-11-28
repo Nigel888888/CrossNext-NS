@@ -31,7 +31,8 @@ class DictionaryDefinitionActivity final : public Activity, protected UiAppHost 
   explicit DictionaryDefinitionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string headword,
                                         std::string definition, bool htmlDefinition = false,
                                         vocabulary::CaptureNotice captureNotice = {},
-                                        std::string sentence = {}, bool aiResultCard = false);
+                                        std::string sentence = {}, bool aiResultCard = false,
+                                        bool autoAiExplain = false);
   ~DictionaryDefinitionActivity() override;
 
   void enableLookup(Dictionary& dictionary, const std::string& query);
@@ -140,4 +141,5 @@ class DictionaryDefinitionActivity final : public Activity, protected UiAppHost 
   // prompt context). Set for AI result cards so they can save into Quotes.
   std::string sourceSentence;
   bool aiResultCard = false;
+  bool autoAiExplain = false;  // selected sentence: explain it as soon as the card opens
 };

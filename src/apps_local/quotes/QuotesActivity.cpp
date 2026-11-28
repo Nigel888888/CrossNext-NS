@@ -685,8 +685,14 @@ void QuotesActivity::render(RenderLock&&) {
   pixelui::bindFonts(target, renderer);
   static_assert(readingui::kReadingFont < fui::GfxRendererTarget::FONT_SLOTS);
   if (view == View::AiExplain && !failed) {
-    // AI answers carry Chinese text; use the CJK-capable face.
-    target.setFont(readingui::kReadingFont, NOTOSANS_18_FONT_ID);
+    // AI answers carry Chinese text. NOTOSANS_* IDs are not registered in
+    // CrossNext's font map (only Noto Serif is bundled at startup), so bind the
+    // same SD-backed face the quote detail view already verified instead.
+    if (!quoteFontId) updateQuoteFont();
+    if (quoteFontId) {
+      renderer.ensureSdCardFontReady(quoteFontId, aiText, 0x01);
+      target.setFont(readingui::kReadingFont, quoteFontId);
+    }
   } else if (view == View::Detail && visibleCount && !failed) {
     if (!quoteFontId) updateQuoteFont();
     if (!quoteGlyphsReady) {
@@ -814,6 +820,7 @@ void QuotesActivity::startAiExplain() {
   std::string cachedText;
   if (AiExplainCache::get(sentence, cachedText) && !cachedText.empty()) {
     std::snprintf(aiText, sizeof(aiText), "%s", cachedText.c_str());
+    aiWork = pagedtext::Work{};  // aiText pointer is stable; force page re-layout
     bodyPage = 0;
     view = View::AiExplain;
     requestUpdate();
@@ -866,6 +873,7 @@ void QuotesActivity::performAiExplain() {
   if (result.status == AiExplainClient::Result::Status::Ok) {
     AiExplainCache::put(sentence, result.text);
     std::snprintf(aiText, sizeof(aiText), "%s", result.text.c_str());
+    aiWork = pagedtext::Work{};  // content changed at a stable buffer address
     bodyPage = 0;
     view = View::AiExplain;
     requestUpdate();

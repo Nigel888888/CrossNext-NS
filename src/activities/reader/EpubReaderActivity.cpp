@@ -38,6 +38,7 @@
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "DictionaryDefinitionActivity.h"
 #include "DictionaryWordSelectActivity.h"
 #include "EpubReaderBookmarksActivity.h"
 #include "EpubReaderChapterSelectionActivity.h"
@@ -536,6 +537,29 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
       showBookmarkMessage = true;
       bookmarkMessageTime = millis();
       requestUpdate();
+      return;
+    }
+    if (clipping.action == ClippingResult::Action::AiExplain) {
+      // Reader sentence selection -> AI Explain. Feed the selected sentence to
+      // the definition card and let it fire the explain request on open. The
+      // card already owns the network state machine and the CJK-safe result
+      // view, so no duplicate AI logic belongs here.
+      const std::string& sentence = clipping.sentence.empty() ? clipping.text : clipping.sentence;
+      if (sentence.empty()) {
+        requestUpdate();
+        return;
+      }
+      std::string title = sentence;
+      if (title.size() > 64) title.resize(64);
+      auto card = makeUniqueNoThrow<DictionaryDefinitionActivity>(
+          renderer, mappedInput, title, sentence, /*htmlDefinition=*/false, vocabulary::CaptureNotice{}, sentence,
+          /*aiResultCard=*/false, /*autoAiExplain=*/true);
+      if (!card) {
+        LOG_ERR("ERA", "OOM: AI explain card");
+        requestUpdate();
+        return;
+      }
+      startActivityForResult(std::move(card), [this](const ActivityResult&) { requestUpdate(); });
       return;
     }
     if (clipping.action == ClippingResult::Action::Lookup || clipping.action == ClippingResult::Action::Translate) {

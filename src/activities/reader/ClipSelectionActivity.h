@@ -70,6 +70,7 @@ class ClipSelectionActivity final : public Activity {
   Rect handleRect(int index, bool start) const;
   Rect actionRect() const;
   int selectionActionCount() const;
+  int actionCount() const;
   ClippingResult::Action selectionAction(int index) const;
   int selectionTop() const;
   int textOffset() const;

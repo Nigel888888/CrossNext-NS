@@ -290,6 +290,7 @@ class BaseTheme {
                               int rowHeight = -1) const;
   static void drawSelectionHandle(const GfxRenderer& renderer, Rect rect, bool left);
   static void drawSelectionActions(const GfxRenderer& renderer, Rect rect, bool singleWord);
+  static void drawSelectionActions(const GfxRenderer& renderer, Rect rect, const char* const* labels, int count);
   virtual Rect drawPopup(const GfxRenderer& renderer, const char* message) const;
   Rect drawPopup(const GfxRenderer& renderer, const char* message, bool (*captureBackdrop)(const void*, Rect),
                  const void* context) const;

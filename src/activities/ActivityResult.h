@@ -42,7 +42,7 @@ struct PageResult {
 };
 
 struct ClippingResult {
-  enum class Action : uint8_t { Clip, Lookup, Bookmark, Translate };
+  enum class Action : uint8_t { Clip, Lookup, Bookmark, Translate, AiExplain };
   Action action = Action::Clip;
   std::string text;
   std::string sentence;

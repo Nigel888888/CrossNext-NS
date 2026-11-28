@@ -392,8 +392,16 @@ int ClipSelectionActivity::selectionActionCount() const {
 }
 
 ClippingResult::Action ClipSelectionActivity::selectionAction(const int index) const {
-  if (selectionActionCount() == 1) return ClippingResult::Action::Clip;
+  // A sentence selection offers two actions now: save it, or explain it with AI.
+  if (selectionActionCount() == 1)
+    return index == 0 ? ClippingResult::Action::Clip : ClippingResult::Action::AiExplain;
   return index == 0 ? ClippingResult::Action::Translate : ClippingResult::Action::Lookup;
+}
+
+int ClipSelectionActivity::actionCount() const {
+  // Both a word (Translate / Define) and a sentence (Save quote / AI Explain)
+  // offer exactly two actions now.
+  return 2;
 }
 
 void ClipSelectionActivity::confirmSelection(const ClippingResult::Action action) {
@@ -405,9 +413,15 @@ void ClipSelectionActivity::confirmSelection(const ClippingResult::Action action
 
   const int first = std::min(rangeStart, selected);
   const int last = std::max(rangeStart, selected);
-  if ((selectionActionCount() == 1) != (action == ClippingResult::Action::Clip)) return;
+  const bool sentenceActions = selectionActionCount() == 1;
+  if (sentenceActions) {
+    if (action != ClippingResult::Action::Clip && action != ClippingResult::Action::AiExplain) return;
+  } else if (action == ClippingResult::Action::Clip || action == ClippingResult::Action::AiExplain) {
+    return;
+  }
   int before = first, after = last;
-  if ((action == ClippingResult::Action::Lookup || action == ClippingResult::Action::Translate)) {
+  if (action == ClippingResult::Action::Lookup || action == ClippingResult::Action::Translate ||
+      action == ClippingResult::Action::AiExplain) {
     while (before > 0 && !words[before].paragraphStart && !vocabulary::sentenceEnd(words[before - 1].text)) --before;
     while (after + 1 < static_cast<int>(wordCount) && !words[after + 1].paragraphStart &&
            !vocabulary::sentenceEnd(words[after].text))
@@ -416,10 +430,11 @@ void ClipSelectionActivity::confirmSelection(const ClippingResult::Action action
   ClippingResult result;
   result.action = action;
   const auto heap = HalMemory::getDefaultHeap();
-  const bool lowMemory = !clippingText::exportHeapReady(
-      heap.freeBytes, heap.largestBlockBytes, CLIPPING_TEXT_MAX, last - first + 1,
-      (action == ClippingResult::Action::Lookup || action == ClippingResult::Action::Translate) ? after - before + 1
-                                                                                                : 0);
+  const bool needsSentence = action == ClippingResult::Action::Lookup ||
+                             action == ClippingResult::Action::Translate ||
+                             action == ClippingResult::Action::AiExplain;
+  const bool lowMemory = !clippingText::exportHeapReady(heap.freeBytes, heap.largestBlockBytes, CLIPPING_TEXT_MAX,
+                                                        last - first + 1, needsSentence ? after - before + 1 : 0);
   if (lowMemory || !buildSelectedText(first, last, result.text)) {
     static constexpr StrId OPTIONS[] = {StrId::STR_BACK};
     actionPopup.show(lowMemory ? StrId::STR_MEMORY_ERROR : StrId::STR_CLIPPING_TOO_LONG, OPTIONS, 1, 0, [](int) {});
@@ -442,6 +457,9 @@ void ClipSelectionActivity::confirmSelection(const ClippingResult::Action action
       result.sentence = result.text;
       result.sentenceFragment = true;
     }
+  } else if (action == ClippingResult::Action::AiExplain) {
+    // Keep the selected sentence as AI input; no need for lookup anchor data.
+    if (!buildSelectedText(before, after, result.sentence)) result.sentence = result.text;
   }
   result.endPageOffset = words[last].pageOffset;
   result.startWordIndex = words[first].pageWordIndex;
@@ -512,7 +530,7 @@ void ClipSelectionActivity::loop() {
   if (!touchDragSelecting && mappedInput.wasScreenTapped(touchX, touchY)) {
     if (rangeStart >= 0) {
       const int action = selectionGeometry::actionAt(actionRect(), UITheme::getInstance().getMetrics().menuSpacing,
-                                                     touchX, touchY, selectionActionCount());
+                                                     touchX, touchY, actionCount());
       if (action >= 0) {
         confirmSelection(selectionAction(action));
         return;
@@ -574,7 +592,7 @@ void ClipSelectionActivity::loop() {
     if (rangeStart >= 0) {
       const Rect actions = actionRect();
       if (selectionGeometry::actionAt(actions, UITheme::getInstance().getMetrics().menuSpacing, touchX, touchY,
-                                      selectionActionCount()) >= 0)
+                                      actionCount()) >= 0)
         return;
       const int first = std::min(rangeStart, selected);
       const int last = std::max(rangeStart, selected);
@@ -654,10 +672,11 @@ bool ClipSelectionActivity::handleButtons(const uint8_t buttons) {
       requestUpdate();
       return true;
     }
-    static constexpr StrId choices[] = {StrId::STR_WORD_TRANSLATE, StrId::STR_WORD_DEFINE, StrId::STR_WORD_QUOTE};
-    const int count = selectionActionCount();
-    actionPopup.show(StrId::STR_SELECT, count == 2 ? choices : choices + 2, count, 0, [this](int index) {
-      if (index >= 0 && index < selectionActionCount()) confirmSelection(selectionAction(index));
+    static constexpr StrId lookupChoices[] = {StrId::STR_WORD_TRANSLATE, StrId::STR_WORD_DEFINE};
+    static constexpr StrId sentenceChoices[] = {StrId::STR_WORD_QUOTE, StrId::STR_AI_EXPLAIN};
+    const bool sentence = selectionActionCount() == 1;
+    actionPopup.show(StrId::STR_SELECT, sentence ? sentenceChoices : lookupChoices, 2, 0, [this](int index) {
+      if (index >= 0 && index < actionCount()) confirmSelection(selectionAction(index));
     });
     requestUpdate();
     return true;
@@ -708,10 +727,12 @@ Rect ClipSelectionActivity::actionRect() const {
   safe.width = rightEdge - safe.x;
   safe.height = bottomEdge - safe.y;
   const int font = uiScaleSpec().smallFontId;
-  const int count = selectionActionCount();
-  const int labelWidth = count == 2 ? std::max(renderer.getTextWidth(font, tr(STR_WORD_TRANSLATE)),
-                                               renderer.getTextWidth(font, tr(STR_WORD_DEFINE)))
-                                    : renderer.getTextWidth(font, tr(STR_WORD_QUOTE));
+  const int count = actionCount();
+  const bool sentence = selectionActionCount() == 1;
+  const int labelWidth = sentence ? std::max(renderer.getTextWidth(font, tr(STR_WORD_QUOTE)),
+                                             renderer.getTextWidth(font, tr(STR_AI_EXPLAIN)))
+                                  : std::max(renderer.getTextWidth(font, tr(STR_WORD_TRANSLATE)),
+                                             renderer.getTextWidth(font, tr(STR_WORD_DEFINE)));
   const int padding = metrics.menuSpacing;
   const int width = std::min(safe.width, count * (labelWidth + padding * 2) + padding * (count + 1));
   const int lines = labelWidth > (width - padding * (count + 1)) / count ? 2 : 1;
@@ -966,7 +987,12 @@ void ClipSelectionActivity::drawSelection() const {
       GUI.drawSelectionHandle(renderer, handleRect(first, true), !words[first].isRtl);
     if (words[last].pageOffset == currentPageOffset)
       GUI.drawSelectionHandle(renderer, handleRect(last, false), words[last].isRtl);
-    if (!touchDragSelecting) GUI.drawSelectionActions(renderer, actionRect(), selectionActionCount() == 2);
+    if (!touchDragSelecting) {
+      const bool sentence = selectionActionCount() == 1;
+      const char* labels[2] = {tr(STR_WORD_QUOTE), tr(STR_AI_EXPLAIN)};
+      const char* lookupLabels[2] = {tr(STR_WORD_TRANSLATE), tr(STR_WORD_DEFINE)};
+      GUI.drawSelectionActions(renderer, actionRect(), sentence ? labels : lookupLabels, 2);
+    }
   } else {
     const auto cursor = lookupRect(words[selected]);
     renderer.drawRect(cursor.x + offsetX, cursor.y + offset, cursor.width, cursor.height, true);

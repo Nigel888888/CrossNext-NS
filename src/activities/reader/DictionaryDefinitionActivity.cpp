@@ -42,7 +42,8 @@ extern SdCardFontSystem sdFontSystem;
 DictionaryDefinitionActivity::DictionaryDefinitionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                                            std::string headword, std::string definition,
                                                            bool htmlDefinition, vocabulary::CaptureNotice captureNotice,
-                                                           std::string sentence, bool aiResultCard)
+                                                           std::string sentence, bool aiResultCard,
+                                                           bool autoAiExplain)
     : Activity("DictionaryDefinition", renderer, mappedInput),
       UiAppHost(renderer),
       headword(std::move(headword)),
@@ -50,7 +51,8 @@ DictionaryDefinitionActivity::DictionaryDefinitionActivity(GfxRenderer& renderer
       htmlDefinition(htmlDefinition),
       captureNotice(captureNotice),
       sourceSentence(std::move(sentence)),
-      aiResultCard(aiResultCard) {}
+      aiResultCard(aiResultCard),
+      autoAiExplain(autoAiExplain) {}
 
 DictionaryDefinitionActivity::~DictionaryDefinitionActivity() = default;
 
@@ -196,6 +198,9 @@ void DictionaryDefinitionActivity::onEnter() {
   noticeBrief = captureNotice.attempted;
   prepareDefinition();
   requestUpdate();
+  // Sentence selected in the reader: kick off AI explain immediately instead
+  // of waiting for the user to tap the (hidden) chip on this transitional card.
+  if (autoAiExplain && !aiResultCard) startAiExplain();
 }
 
 void DictionaryDefinitionActivity::prepareDefinition() {
@@ -749,9 +754,14 @@ void DictionaryDefinitionActivity::navigateDefinition() {
 // ---------------------------------------------------------------------------
 
 int DictionaryDefinitionActivity::bodyFontId() const {
-  // AI answers carry Chinese text; the SD reader font may be Latin-only.
-  // NOTOSANS_18 has a CJK fallback registered at startup.
-  return aiResultCard ? NOTOSANS_18_FONT_ID : definitionFontId;
+  // AI answers carry Chinese text. CrossNext only registers the Noto Serif
+  // family in getFontMap() at startup (see SdCardFontSystem::loadReaderDefaults);
+  // NOTOSANS_* IDs are NOT registered here, so using one paints a blank page.
+  // dictionaryFont() checks the actual font map and falls back to a registered
+  // Noto Serif face that carries CJK glyphs. Re-run it against the AI answer so
+  // the result card picks a face that is really loaded.
+  if (aiResultCard) return dictionaryFont(renderer, definition.c_str(), false);
+  return definitionFontId;
 }
 
 void DictionaryDefinitionActivity::ensureAiSession() {
