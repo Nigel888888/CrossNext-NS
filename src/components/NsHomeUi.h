@@ -211,26 +211,30 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   const bool leap = (year % 4 == 0) && (year % 100 != 0 || year % 400 == 0);
   const int dim = kDaysInMonth[mon - 1] + (mon == 2 && leap ? 1 : 0);
 
-  const int kWeekBand = 20;                 // weekday labels + divider band
+  // v11: weekday letters use the smallest face and sit in their own band with
+  // clear air above the divider; day numbers are vertically centred in each row.
+  const int kWeekBand = 22;
   const int calBodyTop = calTop + kWeekBand;
   const int gridH = std::max(1, calBottom - calBodyTop);
   const int colW = w / 7;
   const int rowH = std::max(16, gridH / 6);
+  constexpr int kDayFontH = 12;  // SMALL glyph box height, for vertical centring
 
   static const char* kWeek[] = {"M", "T", "W", "T", "F", "S", "S"};
   for (int c = 0; c < 7; ++c)
-    r.drawText(SMALL_FONT_ID, x + c * colW + (colW - 6) / 2, calTop + 3, kWeek[c], true);
-  r.drawLine(x, calTop + kWeekBand - 2, x + w, calTop + kWeekBand - 2, 1, true);
+    r.drawText(SMALL_FONT_ID, x + c * colW + (colW - 6) / 2, calTop + 1, kWeek[c], true);
+  r.drawLine(x, calTop + kWeekBand - 1, x + w, calTop + kWeekBand - 1, 1, true);
 
   for (int d = 1; d <= dim; ++d) {
     const int slot = firstWd + d - 1;
     const int row = slot / 7, col = slot % 7;
     const int cx = x + col * colW + 2;
-    const int cy = calBodyTop + row * rowH + 1;
+    const int rowTop = calBodyTop + row * rowH;
+    const int cy = rowTop + std::max(1, (rowH - kDayFontH) / 2);
     char dayText[4];
     std::snprintf(dayText, sizeof(dayText), "%d", d);
     if (d == todayDom) {
-      r.fillRect(cx - 1, cy - 1, colW - 4, rowH - 3, true);
+      r.fillRect(cx - 1, rowTop + 1, colW - 4, rowH - 3, true);
       r.drawText(SMALL_FONT_ID, cx + (colW - 8 - 6) / 2, cy, dayText, false);
     } else {
       r.drawText(SMALL_FONT_ID, cx + (colW - 8 - 6) / 2, cy, dayText, true);
@@ -241,10 +245,12 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   // ---- Band 3: two-column footer ----
   // NOTOSERIF_* ids are loaded lazily by SdCardFontSystem (reader defaults) and
   // are NOT inserted at boot. On the home screen drawText() with such an id
-  // silently paints nothing, which made every book title disappear. UI_12 is
-  // inserted unconditionally in setup() and carries the CJK fallback, so the
-  // card text always renders regardless of SD-card font availability.
-  constexpr int kCardFont = UI_12_FONT_ID;
+  // silently paints nothing, which made every book title disappear. The UI_*
+  // faces are inserted unconditionally in setup() and carry the CJK fallback.
+  // v11 hierarchy: section header > Now Reading title > Recent Books row title.
+  constexpr int kHeaderFont = UI_10_FONT_ID;   // "Now Reading" / "Recent Books"
+  constexpr int kTitleFont = UI_10_FONT_ID;    // Now Reading book title
+  constexpr int kListFont = SMALL_FONT_ID;     // Recent Books row titles (smallest)
   const int footTop = calBottom + 7;
   const int footH = contentBottom - footTop;
   const int dividerX = x + w * 47 / 100;
@@ -253,11 +259,11 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   const int rightX = dividerX + 12;
   const int rightW = x + w - 6 - rightX;
 
-  r.drawText(kCardFont, x + 4, footTop + 1, tr(STR_NSHOME_NOW_READING), true);
-  r.drawText(kCardFont, rightX, footTop + 1, tr(STR_NSHOME_RECENT_READ), true);
-  r.drawLine(x, footTop + 24, dividerX - 6, footTop + 24, 1, true);
-  r.drawLine(rightX, footTop + 24, x + w, footTop + 24, 1, true);
-  const int listTop = footTop + 32;
+  r.drawText(kHeaderFont, x + 4, footTop + 1, tr(STR_NSHOME_NOW_READING), true);
+  r.drawText(kHeaderFont, rightX, footTop + 1, tr(STR_NSHOME_RECENT_READ), true);
+  r.drawLine(x, footTop + 22, dividerX - 6, footTop + 22, 1, true);
+  r.drawLine(rightX, footTop + 22, x + w, footTop + 22, 1, true);
+  const int listTop = footTop + 29;
 
   if (hits) {
     hits->nowReading = {int16_t(x + 2), int16_t(listTop - 3), int16_t(std::max(0, leftW + 4)),
@@ -270,18 +276,23 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
 
   if (!books.empty()) {
     const RecentBook& cur = books.front();
-    const int coverW = std::min(150, std::max(60, leftW - 20));
-    const int coverH = coverW * 4 / 3;
+    // v11: grow the cover within the left column (up to the divider), but keep
+    // a clear gap above the book title that sits level with the last recent row.
+    const int titleY = lastRecentY - 4;
+    const int maxCoverH = std::max(60, titleY - listTop - 8);
+    const int coverW = std::min(190, std::max(60, leftW - 8));
+    const int coverH = std::min(maxCoverH, coverW * 4 / 3);
     const int coverX = x + (leftW - coverW) / 2;
     const int coverY = listTop;
     r.drawRect(coverX, coverY, coverW, coverH, true);
     if (hits) hits->nowReadingCover = {int16_t(coverX), int16_t(coverY), int16_t(coverW), int16_t(coverH)};
 
-    drawFittedText(r, kCardFont, coverX, lastRecentY, cur.title, leftW - 4);
+    drawFittedText(r, kTitleFont, coverX, titleY, cur.title, leftW - 4);
     const int pct = loadBookProgress(cur.path);
-    drawProgress(r, coverX, lastRecentY + 24, coverW, pct, 7);
+    // v11: widen the gap between title and progress bar.
+    drawProgress(r, coverX, std::min(contentBottom - 9, titleY + 30), coverW, pct, 7);
   } else {
-    r.drawText(kCardFont, x + 4, listTop, tr(STR_NSHOME_NO_BOOKS), true);
+    r.drawText(kHeaderFont, x + 4, listTop, tr(STR_NSHOME_NO_BOOKS), true);
   }
 
   for (int i = 0; i < rows; ++i) {
@@ -292,9 +303,9 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
                          int16_t(std::max(0, rowH2 - 2))};
       hits->recentCount = i + 1;
     }
-    drawFittedText(r, kCardFont, rightX, ry, b.title, rightW);
+    drawFittedText(r, kListFont, rightX, ry, b.title, rightW);
     const int pct = loadBookProgress(b.path);
-    drawProgress(r, rightX, ry + 23, rightW, pct, 6);
+    drawProgress(r, rightX, ry + 22, rightW, pct, 6);
   }
 
   // ---- Long-press wallpaper picker ----

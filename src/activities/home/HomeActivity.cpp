@@ -395,19 +395,13 @@ void HomeActivity::initializeContent() {
   selectorIndex =
       initialMenuItem == HomeMenuItem::NONE ? base : base + menuItemToIndex(initialMenuItem, hasLibrarySlot());
 
-  // v9 custom home: the four icon tabs are the only navigation and the Home
-  // tab is always slot 0 (value == base). Returning from any page must leave
-  // the selection underline on Home, not parked on Library/Apps/Settings. So
-  // skip both the initialMenuItem mapping and the shelf-return seam below.
-  const bool customHome = SETTINGS.homeLayout == CrossPointSettings::HOME_FRAMED;
-  if (customHome) {
-    selectorIndex = base;
-  } else if (shelf::takeHomeReturn()) {
-    // fork-local seam: goHome() restores the selection by matching the departing
-    // activity's name against HomeMenuItem, which cannot know about shelf rows,
-    // so leaving GAMES would otherwise drop the cursor on Browse Files.
+  // v11: restore the departed-page mapping so the selection underline lands on
+  // the tab the user came from (Library / Apps / Settings), not always Home.
+  // goHome() maps activity names to HomeMenuItem; Apps uses the "ShelfFolder"
+  // activity name and is mapped to APPS there. The shelf-return seam below
+  // keeps the legacy Games-folder case working for non-custom layouts.
+  if (shelf::takeHomeReturn()) {
     if (const int shelfRow = shelf::lastFolderOnHome(); shelfRow >= 0) {
-      // Only the Apps folder remains (games removed); it is shelf row 0.
       selectorIndex = base + menuItemToIndex(HomeMenuItem::APPS, hasLibrarySlot());
     }
   }
@@ -574,13 +568,15 @@ void HomeActivity::loop() {
           LOG_ERR("HOME", "OOM: reading statistics");
         break;
       }
-      case HomeMenuItem::GAMES:
-        // Repurposed as the Home tab (games removed): scroll back to the top of
-        // the home panel instead of opening a folder.
-        selectorIndex = 0;
+      case HomeMenuItem::GAMES: {
+        // Repurposed as the Home tab (games removed). Put the selection on the
+        // Home tab itself (value == displayBookCount()) so the underline follows
+        // a tap on the Home icon, instead of dropping onto the first book.
+        selectorIndex = displayBookCount();
         menuCursorVisible = false;
         requestUpdate();
         break;
+      }
       case HomeMenuItem::APPS:
         // Games folder was removed, so Apps is now folder index 0.
         shelf::openFolder(0, renderer, mappedInput);

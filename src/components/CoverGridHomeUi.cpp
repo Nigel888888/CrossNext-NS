@@ -705,11 +705,10 @@ void CoverGridHomeUi::drawTabs(UiScreen& screen, fui::Rect rect) {
   tabs.iconPainter = [](fui::DrawTarget& target, fui::Rect iconRect, const fui::TabItem& tab, uint8_t, void* user) {
     const auto& self = *static_cast<CoverGridHomeUi*>(user);
     const int index = tab.value - static_cast<int>(self.books->size());
-    if (const auto* item = homemenu::shortcutItem(homemenu::at(homemenu::config(), index, self.hasOpds))) {
-      target.bitmap(iconRect, fui::bitmapFromIcon(*item->icon), fui::BitmapMode::Contain,
-                    fui::Paint::solid(fui::Color::Black));
-      return true;
-    }
+    // v11: always use the v8nav glyphs (homemenu::icon maps the four nav slots
+    // to Icon::Home/Library/Apps/Settings, all pure v8nav black-line art).
+    // The shortcutItem() path used shelf icons that carry an extra square /
+    // hexagon outline, which showed up as a thin box around every nav icon.
     const auto id = homemenu::at(homemenu::config(), index, self.hasOpds);
     if (id == homemenu::Id::Count) return false;
     homeui::drawIcon(target, iconRect, homemenu::icon(id), false);
