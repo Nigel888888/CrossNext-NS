@@ -400,7 +400,13 @@ void HomeActivity::initializeContent() {
   // goHome() maps activity names to HomeMenuItem; Apps uses the "ShelfFolder"
   // activity name and is mapped to APPS there. The shelf-return seam below
   // keeps the legacy Games-folder case working for non-custom layouts.
-  if (shelf::takeHomeReturn()) {
+  // v15: consume the one-shot flag on EVERY entry, but only let it override the
+  // selection when Home was entered implicitly (a Back out of a shelf page,
+  // initialMenuItem == NONE). Tapping the Home nav tab passes GAMES explicitly;
+  // without this guard the seam yanked the underline back onto Apps, so it
+  // never moved to the Home icon -- the reported "underline stuck on Apps" bug.
+  const bool shelfReturn = shelf::takeHomeReturn();
+  if (shelfReturn && initialMenuItem == HomeMenuItem::NONE) {
     if (const int shelfRow = shelf::lastFolderOnHome(); shelfRow >= 0) {
       selectorIndex = base + menuItemToIndex(HomeMenuItem::APPS, hasLibrarySlot());
     }

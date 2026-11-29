@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 #include "PixelMenu.h"
@@ -8,6 +9,34 @@ namespace fui = freeink::ui;
 struct Geometry {
   fui::Rect before, count, after;
 };
+
+// v15: a row of small page rings -- the current page is filled solid black,
+// the others hollow. Shared by the Apps grid and the Library cover grid so
+// both pages page with the same dot treatment. No numeric counter.
+inline void drawDots(fui::DrawTarget& target, fui::Rect band, int page, int pages) {
+  const auto ink = fui::Paint::solid(fui::Color::Black);
+  const int count = std::max(1, std::min(pages, 14));
+  const int radius = 4;
+  const int step = std::min(22, std::max(12, band.width / (count + 2)));
+  const int cy = band.y + band.height / 2;
+  const int x0 = band.x + (band.width - step * (count - 1)) / 2;
+  for (int n = 0; n < count; ++n) {
+    const int cx = x0 + n * step;
+    for (int dy = -radius; dy <= radius; ++dy) {
+      const int half = int(std::sqrt(float(radius * radius - dy * dy)));
+      if (n == page - 1) {
+        target.fill(fui::makeRect(int16_t(cx - half), int16_t(cy + dy), int16_t(half * 2 + 1), 1), ink);
+      } else {
+        if (half <= 1)
+          target.fill(fui::makeRect(int16_t(cx - 1), int16_t(cy + dy), 3, 1), ink);
+        else {
+          target.fill(fui::makeRect(int16_t(cx - half), int16_t(cy + dy), 2, 1), ink);
+          target.fill(fui::makeRect(int16_t(cx + half - 1), int16_t(cy + dy), 2, 1), ink);
+        }
+      }
+    }
+  }
+}
 inline fui::Rect afterContent(fui::Rect body, int bottom, int height = 44) {
   const int last = body.bottom() - height;
   const int top = std::min(last, bottom + std::max(12, (int(body.bottom()) - bottom - height) / 2));

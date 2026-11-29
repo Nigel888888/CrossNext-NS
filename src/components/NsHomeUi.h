@@ -253,76 +253,94 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   // decides whether to register it (it skips while the picker overlays this band).
   if (hits) hits->calendar = {int16_t(x), int16_t(calTop), int16_t(w), int16_t(calBottom - calTop + 1)};
 
-  // ---- Band 3: two-column footer ----
+  // ---- Band 3: two-column footer (v15) ----
   // NOTOSERIF_* ids are loaded lazily by SdCardFontSystem (reader defaults) and
   // are NOT inserted at boot. On the home screen drawText() with such an id
   // silently paints nothing, which made every book title disappear. The UI_*
   // faces are inserted unconditionally in setup() and carry the CJK fallback.
-  // v12 hierarchy: section header > Now Reading title > Recent Books row title.
-  constexpr int kHeaderFont = UI_10_FONT_ID;   // "Now Reading" / "Recent Books"
-  constexpr int kTitleFont = SMALL_FONT_ID;    // v12: Now Reading book title one size smaller
+  // v15: the "Now Reading" heading and the current book title are removed; all
+  // freed space goes to the cover. The cover and its equal-width progress bar
+  // sit in the left column; "Recent Books" starts at the very top of the right
+  // column with its text top level with the cover top. Five recent rows are
+  // spread evenly so the fifth progress bar lines up with the cover's bar.
+  constexpr int kHeaderFont = UI_10_FONT_ID;   // "Recent Books"
   constexpr int kListFont = SMALL_FONT_ID;     // Recent Books row titles
   const int footTop = calBottom + 7;
-  const int footH = contentBottom - footTop;
   const int dividerX = x + w * 47 / 100;
   const int leftW = dividerX - x - 6;
   const int rightX = dividerX + 12;
   const int rightW = x + w - 6 - rightX;
+  const int listTop = footTop + 4;
+  const int bottomPad = 6;
 
-  r.drawText(kHeaderFont, x + 4, footTop + 1, tr(STR_NSHOME_NOW_READING), true);
-  r.drawText(kHeaderFont, rightX, footTop + 1, tr(STR_NSHOME_RECENT_READ), true);
-  // v12: removed the two short rules under the section headers.
-  const int listTop = footTop + 22;
-  // v12: the centre divider now starts below the two section headers, level
-  // with the book information in both columns.
-  // v14: shorten its lower end so it stops above the very bottom of the panel.
-  r.drawLine(dividerX, listTop, dividerX, contentBottom - 14, 1, true);
+  // ---- Left column: full 2:3 cover + equal-width progress bar ----
+  // Derive the cover width from the available height so the whole 2:3 art is
+  // shown (no centre-crop), cap by the column width and re-derive the height
+  // from that cap so the ratio always holds.
+  const int coverBarH = 7;
+  const int coverGap = 5;
+  const int coverMaxBottom = contentBottom - bottomPad - coverBarH - coverGap;
+  int coverH = std::max(60, coverMaxBottom - listTop);
+  int coverW = coverH * 2 / 3;
+  const int maxCoverW = std::max(60, leftW - 8);
+  if (coverW > maxCoverW) {
+    coverW = maxCoverW;
+    coverH = coverW * 3 / 2;
+  }
+  coverW = std::max(48, coverW);
+  // v15: centre the cover + bar group in the whole left-column region, both
+  // horizontally and vertically. When the 2:3 art is width-capped (leaving
+  // height slack), the leftover is split above/below instead of pooling at the
+  // bottom; "Recent Books" and the last recent bar both key off these values,
+  // so they move with the cover and stay aligned.
+  const int coverX = x + (leftW - coverW) / 2;
+  const int regionBottom = contentBottom - bottomPad;
+  const int coverGroupH = coverH + coverGap + coverBarH;
+  const int coverY = listTop + std::max(0, (regionBottom - listTop - coverGroupH) / 2);
+  const int coverBarY = coverY + coverH + coverGap;
+
+  // v15: the centre divider starts at the cover top and stops level with the
+  // bottom of the two progress bars (short lower gap retained from v14).
+  r.drawLine(dividerX, listTop, dividerX, coverBarY + coverBarH, 1, true);
 
   if (hits) {
     hits->nowReading = {int16_t(x + 2), int16_t(listTop - 3), int16_t(std::max(0, leftW + 4)),
-                        int16_t(std::max(0, footH - 24))};
+                        int16_t(std::max(0, coverBarY + coverBarH - listTop + 3))};
   }
+
+  // v15: "Recent Books" text top is level with the cover top, comfortably
+  // below the calendar divider, with a larger gap to the five-book list.
+  const int headerH = 14;
+  r.drawText(kHeaderFont, rightX, coverY + 1, tr(STR_NSHOME_RECENT_READ), true);
 
   // v12: Recent Books starts at index 1, skipping the Now Reading book so the
   // two columns never show the same title.
   const int recentStart = books.size() > 0 ? 1 : 0;
   if (hits) hits->recentStartIndex = recentStart;
   const int rows = std::min<int>(5, std::max(0, static_cast<int>(books.size()) - recentStart));
-  const int rowH2 = std::max(46, (footH - 32) / 5);
-  const int lastRecentY = listTop + 4 * rowH2;
 
   if (!books.empty()) {
-    const RecentBook& cur = books.front();
-    // v14: show the COMPLETE 2:3 book cover and use as much of the left column
-    // as possible. Derive the width from the available height so the art is no
-    // longer centre-cropped at the top and bottom; cap by the column width and
-    // re-derive the height from that cap so the 2:3 ratio always holds.
-    const int titleY = lastRecentY - 4;
-    const int maxCoverH = std::max(60, titleY - listTop - 8);
-    int coverH = maxCoverH;
-    int coverW = coverH * 2 / 3;
-    const int maxCoverW = std::max(60, leftW - 8);
-    if (coverW > maxCoverW) {
-      coverW = maxCoverW;
-      coverH = coverW * 3 / 2;
-    }
-    coverW = std::max(48, coverW);
-    const int coverX = x + (leftW - coverW) / 2;
-    const int coverY = listTop;
     // v12: no cover outline — it read as a vertical line painted on the art.
     if (hits) hits->nowReadingCover = {int16_t(coverX), int16_t(coverY), int16_t(coverW), int16_t(coverH)};
-
-    drawFittedText(r, kTitleFont, coverX, titleY, cur.title, leftW - 4);
-    const int pct = loadBookProgress(cur.path);
-    // v12: widen the gap between title and progress bar.
-    drawProgress(r, coverX, std::min(contentBottom - 9, titleY + 30), coverW, pct, 7);
+    const int pct = loadBookProgress(books.front().path);
+    drawProgress(r, coverX, coverBarY, coverW, pct, coverBarH);
   } else {
     r.drawText(kHeaderFont, x + 4, listTop, tr(STR_NSHOME_NO_BOOKS), true);
   }
 
+  // ---- Right column: five evenly spaced recent books ----
+  // The last row's progress bar is pinned to coverBarY so both columns' bars
+  // finish on the same horizontal line; the other rows divide the slack evenly.
+  const int listBarH = 6;
+  const int titleBarGap = 13;   // row title top -> its progress bar top
+  const int headGap = 40;       // v15: larger gap under the "Recent Books" heading
+  const int firstTitleY = coverY + 1 + headerH + headGap;
+  const int lastTitleY = coverBarY - titleBarGap;
+  const int rowH2 = std::max(24, (lastTitleY - firstTitleY) / 4);
+
   for (int i = 0; i < rows; ++i) {
     const RecentBook& b = books[recentStart + i];
-    const int ry = listTop + i * rowH2;
+    const int ry = (i == 4) ? lastTitleY : firstTitleY + i * rowH2;
     if (hits && i < 5) {
       hits->recent[i] = {int16_t(rightX - 2), int16_t(ry - 2), int16_t(std::max(0, rightW + 4)),
                          int16_t(std::max(0, rowH2 - 2))};
@@ -330,7 +348,7 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
     }
     drawFittedText(r, kListFont, rightX, ry, b.title, rightW);
     const int pct = loadBookProgress(b.path);
-    drawProgress(r, rightX, ry + 22, rightW, pct, 6);
+    drawProgress(r, rightX, ry + titleBarGap, rightW, pct, listBarH);
   }
 
   // ---- Long-press wallpaper picker ----

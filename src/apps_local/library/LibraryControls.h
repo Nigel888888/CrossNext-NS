@@ -56,7 +56,9 @@ void classicTabs(Screen& screen, int active, uint8_t directions, fui::ActionId a
 }
 template <typename Screen>
 void sortBar(Screen& screen, const char* label, fui::ActionId action, bool descending, bool focused) {
-  const auto box = screen.takeTop(screen.device().width > screen.device().height ? 48 : 56, 8);
+  // v15: a shorter sort bar with a tighter gap lifts the divider and sort icon
+  // closer to the header; the grid area is lifted the same amount in gridLayout.
+  const auto box = screen.takeTop(screen.device().width > screen.device().height ? 44 : 50, 4);
   const auto ink = fui::Paint::solid(fui::Color::Black);
   const int side = 44;
   // v12: the "Sort By: Recently Opened" label is hidden; the right-hand sort

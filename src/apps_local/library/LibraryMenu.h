@@ -36,13 +36,13 @@ inline GridLayout gridLayout(const fui::DeviceContext& device, fui::Rect body) {
     out.rows = 1;
   }
   out.pager = fui::makeRect(body.x, body.bottom() - 52, body.width, 48);
-  // v14: centre the cover grid between the header and the pager. v9 took the
-  // whole 56px as bottom padding (content stuck to the top); split it evenly so
-  // the two rows sit in the vertical middle with equal breathing room above and
-  // below. The pager band is unchanged.
+  // v15: lift the cover grid toward the sort bar (the divider + sort icon above
+  // it are tightened in sortBar()). v14 had pushed the area down 28px to centre
+  // it; trim that to 12px while keeping the lower edge level with v14, so the
+  // whole block reads higher without colliding with the page dots band.
   out.area = body;
-  out.area.y = static_cast<int16_t>(out.area.y + 28);
-  out.area.height = static_cast<int16_t>(std::max(1, int(out.area.height) - 56));
+  out.area.y = static_cast<int16_t>(out.area.y + 12);
+  out.area.height = static_cast<int16_t>(std::max(1, int(out.area.height) - 40));
   return out;
 }
 

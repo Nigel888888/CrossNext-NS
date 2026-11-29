@@ -22,31 +22,10 @@ const UiLabel kDoneChip = trLabel(STR_UI_DONE_E782E7);
 constexpr int kPagerHeight = 64;
 constexpr int kPagerReserve = kPagerHeight + 16;
 
-// v12: Apps pagination uses a row of small rings; the current page is filled
-// solid black, the others are hollow. No numeric counter.
-void drawPageDots(fui::DrawTarget& target, fui::Rect band, int page, int pages) {
-  const auto ink = fui::Paint::solid(fui::Color::Black);
-  const int count = std::max(1, std::min(pages, 14));
-  const int radius = 4;
-  const int step = std::min(22, std::max(12, band.width / (count + 2)));
-  const int cy = band.y + band.height / 2;
-  const int x0 = band.x + (band.width - step * (count - 1)) / 2;
-  for (int n = 0; n < count; ++n) {
-    const int cx = x0 + n * step;
-    for (int dy = -radius; dy <= radius; ++dy) {
-      const int half = int(std::sqrt(float(radius * radius - dy * dy)));
-      if (n == page - 1) {
-        target.fill(fui::makeRect(int16_t(cx - half), int16_t(cy + dy), int16_t(half * 2 + 1), 1), ink);
-      } else {
-        if (half <= 1)
-          target.fill(fui::makeRect(int16_t(cx - 1), int16_t(cy + dy), 3, 1), ink);
-        else {
-          target.fill(fui::makeRect(int16_t(cx - half), int16_t(cy + dy), 2, 1), ink);
-          target.fill(fui::makeRect(int16_t(cx + half - 1), int16_t(cy + dy), 2, 1), ink);
-        }
-      }
-    }
-  }
+// v15: page dots now live in pageui::drawDots (PageIndicator.h) so the Library
+// cover grid uses the exact same ring treatment. Alias kept for local callers.
+inline void drawPageDots(fui::DrawTarget& target, fui::Rect band, int page, int pages) {
+  pageui::drawDots(target, band, page, pages);
 }
 int rowHeight() {
   if (!chrome::lightHeader) return pixelui::kRowHeight;
@@ -186,24 +165,31 @@ void buildGridMenu(toybox::Screen& screen, const MenuModel& model) {
   for (int r = 1; r < kGridRows; ++r)
     screen.target().fill(fui::makeRect(cells.x, int16_t(cells.y + r * cellH), cells.width, 1), gridPaint);
 
+  // v15: close the matrix with a top and bottom rule so every cell reads as a
+  // fully bordered square (the inner lines above supply the other edges).
+  screen.target().fill(fui::makeRect(cells.x, cells.y, cells.width, 1), gridPaint);
+  screen.target().fill(fui::makeRect(cells.x, int16_t(cells.bottom() - 1), cells.width, 1), gridPaint);
+
   for (int i = 0; i < model.count && i < kGridPerPage; ++i) {
     const int col = i % kGridColumns, row = i / kGridColumns;
     const auto cell = fui::makeRect(int16_t(cells.x + col * cellW), int16_t(cells.y + row * cellH),
                                     int16_t(cellW), int16_t(cellH));
-    // Big icon above, small label below; both centred in the cell.
-    const int labelH = 16;
-    const int iconBox = std::max(1, std::min(cellW, cellH - labelH - 6));
+    // v15: shrink the icon and treat icon + label as one group centred in the
+    // cell, so the smaller glyphs sit in the middle of each square.
+    const int labelH = 18;
+    const int iconBox = std::max(24, std::min(cellW * 2 / 5, cellH - labelH - 16));
+    const int groupH = iconBox + 6 + labelH;
     const int iconX = cell.x + (cell.width - iconBox) / 2;
-    const int iconY = cell.y + (cell.height - labelH - iconBox) / 2;
+    const int groupY = cell.y + (cell.height - groupH) / 2;
     if (model.icons && model.icons[i])
-      screen.target().bitmap(fui::makeRect(int16_t(iconX), int16_t(iconY), int16_t(iconBox), int16_t(iconBox)),
+      screen.target().bitmap(fui::makeRect(int16_t(iconX), int16_t(groupY), int16_t(iconBox), int16_t(iconBox)),
                              fui::bitmapFromIcon(*model.icons[i]), fui::BitmapMode::Contain, ink);
     fui::TextStyle label;
     label.font = pixelui::kSmall;
     label.maxLines = 1;
     label.align = fui::TextAlign::Center;
     label.color = fui::Color::Black;
-    screen.target().text(fui::makeRect(cell.x, int16_t(cell.bottom() - labelH - 2), cell.width, labelH),
+    screen.target().text(fui::makeRect(cell.x, int16_t(groupY + iconBox + 6), cell.width, labelH),
                          model.items[i].label, label);
     // Hit covers the whole cell; value is the absolute row (items[i].actionValue).
     screen.frame().hit(cell, ActionOpen, model.items[i].actionValue, fui::InputTouch);

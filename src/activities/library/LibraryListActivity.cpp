@@ -2004,11 +2004,29 @@ void LibraryListActivity::buildGrid(UiScreen& screen) {
   gridPreparedCoverHeight =
       libraryui::preparationCoverHeight(screen.device(), facetFilter.active(), libraryui::kFooterHeight);
   const int pages = std::max(1, (count + pageSize - 1) / pageSize);
-  // NeuInk pager: page arrows on the top half. v14: the "N files" line was
-  // redundant (the pager already conveys position) and is no longer drawn.
-  const auto pagerTop = fui::makeRect(grid.pager.x, grid.pager.y, grid.pager.width, 28);
-  pageui::build(screen, pagerTop, first / pageSize + 1, pages, ACTION_GRID_PAGE, first / pageSize, ACTION_GRID_PAGE,
-                first / pageSize + 2, pixelui::kSmall, 28);
+  // v15: Library paging now matches the Apps page -- a row of dots with thin
+  // left/right arrows, no numeric "1 / 3" counter. The pager sits just above
+  // the shared nav bar; prev/next keep the same ACTION_GRID_PAGE routing.
+  const int page = first / pageSize;
+  const auto dotBand = fui::makeRect(grid.pager.x, grid.pager.y, grid.pager.width, 28);
+  const auto ink = fui::Paint::solid(fui::Color::Black);
+  const auto faint = fui::Paint::dither(fui::Color::LightGray);
+  pageui::drawDots(screen.target(), fui::makeRect(dotBand.x + 40, dotBand.y, dotBand.width - 80, dotBand.height),
+                   page + 1, pages);
+  for (int direction : {-1, 1}) {
+    const auto arrow =
+        fui::makeRect(direction < 0 ? dotBand.x : dotBand.right() - 40, dotBand.y, 40, dotBand.height);
+    const bool enabled = page + direction >= 0 && page + direction < pages;
+    const int cx = arrow.x + arrow.width / 2, cy = arrow.y + arrow.height / 2;
+    const auto paint = enabled ? ink : faint;
+    screen.target().line({int16_t(cx - direction * 4), int16_t(cy - 6)}, {int16_t(cx + direction * 4), int16_t(cy)},
+                         2, paint);
+    screen.target().line({int16_t(cx + direction * 4), int16_t(cy)}, {int16_t(cx - direction * 4), int16_t(cy + 6)},
+                         2, paint);
+    // ACTION_GRID_PAGE is ACTION_VIEW; its handler reads value as a 1-based
+    // page (target = (value-1)*pageSize), so prev = page, next = page+2.
+    if (enabled) screen.frame().hit(arrow, ACTION_GRID_PAGE, page + 1 + direction, fui::InputTouch);
+  }
   nav.top = first;
   nav.visibleRows = nav.drawnRows = pageSize;
   nav.drawnCount = count;

@@ -315,7 +315,9 @@ void SettingsActivity::rebuildSettingsLists() {
   // looking for a CrossPoint setting never scrolls past one of ours to reach
   // it. host-tests/settingsorder/ holds the line. See LOCAL_SCOPE.md.
   for (auto& setting : forkSystemSettings) systemSettings.push_back(std::move(setting));
-  systemSettings.insert(systemSettings.begin(), SettingInfo::Action(StrId::STR_HOME_MENU, SettingAction::HomeMenu));
+  // v15: hide the "Home Menu" entry from Settings > System. The HomeMenu
+  // action itself stays (the nav bar still uses it); only this visible row is
+  // removed so the System list is one item shorter.
   readerSettings.insert(readerSettings.begin(),
                         SettingInfo::Action(StrId::STR_READING_FORMATS, SettingAction::ReadingFormats));
   readerSettings.insert(readerSettings.begin(),
