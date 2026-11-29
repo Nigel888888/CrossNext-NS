@@ -2,6 +2,12 @@
 
 #include <GfxRenderer.h>
 
+// ActivityManager.h holds unique_ptr<Activity> members with inline ctor/dtor;
+// its destructor instantiation needs the complete Activity type. Include the
+// definition first, otherwise this TU (the only one that includes
+// ActivityManager.h without a concrete Activity header) fails with
+// "invalid application of sizeof to incomplete type 'Activity'".
+#include "../activities/Activity.h"
 #include "../activities/ActivityManager.h"
 #include "../apps_local/Shelf.h"
 #include "MappedInputManager.h"
