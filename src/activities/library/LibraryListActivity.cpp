@@ -37,6 +37,7 @@
 #include "apps_local/library/LibraryLoadingNotice.h"
 #include "apps_local/ui/PageIndicator.h"
 #include "apps_local/ui/PixelMenuTheme.h"
+#include "components/NavBar.h"
 #include "components/UIScale.h"
 #include "components/UITheme.h"
 #include "components/icons/headerIcons.h"
@@ -2488,8 +2489,8 @@ void LibraryListActivity::buildScreen(UiScreen& screen) {
     buildHeader(screen);
     const auto& metrics = UITheme::getInstance().getMetrics();
     const bool covers = gridView();
-    pixelui::begin(screen,
-                   (covers ? 0 : libraryui::kFooterHeight) + (mappedInput.hasTouch() ? 0 : metrics.buttonHintsHeight));
+    pixelui::begin(screen, (covers ? 0 : libraryui::kFooterHeight) +
+                               (mappedInput.hasTouch() ? 0 : metrics.buttonHintsHeight) + navBottomReserve());
     libraryui::filterTabs(screen, activeTabIndex, fui::NO_ACTION);
     const auto area = libraryui::entryBackdrop(renderer, screen.target(), screen.device(), screen.body(), covers,
                                                entryBookCount(), selectedEntry());
@@ -2514,8 +2515,8 @@ void LibraryListActivity::buildScreen(UiScreen& screen) {
   for (const unsigned char* p = reinterpret_cast<const unsigned char*>(title); p && *p; ++p) unicode |= *p >= 0x80;
   pixelui::FontScope fonts(uiTarget, renderer, unicode);
   buildHeader(screen);
-  pixelui::begin(
-      screen, (gridView() ? 0 : libraryui::kFooterHeight) + (mappedInput.hasTouch() ? 0 : metrics.buttonHintsHeight));
+  pixelui::begin(screen, (gridView() ? 0 : libraryui::kFooterHeight) +
+                             (mappedInput.hasTouch() ? 0 : metrics.buttonHintsHeight) + navBottomReserve());
 
   if (view == View::Books && gridView()) {
     // NeuInk-style landing: a single "Sort By: Recently Opened" pill replaces
@@ -2644,6 +2645,16 @@ void LibraryListActivity::runIdleWork() {
     preparedCover.cancel();
     homecover::cancelScenePack();
   }
+}
+
+// Only the NeuInk cover grid is a top-level page; Settings/Categories/Facets
+// are sub-pages where the shared bar gives way to the full list.
+int LibraryListActivity::navTabIndex() const {
+  return view == View::Books ? navbar::TabLibrary : -1;
+}
+// Bottom reserve for the shared bar, folded into every pixelui::begin().
+int LibraryListActivity::navBottomReserve() const {
+  return navTabIndex() >= 0 ? navbar::bottomReserve() : 0;
 }
 
 void LibraryListActivity::drawFooter() {

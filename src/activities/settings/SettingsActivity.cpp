@@ -51,6 +51,7 @@
 #include "apps_local/ui/SettingsMenuStyle.h"
 #include "apps_local/ui/SettingsRowIcon.h"
 #include "apps_local/ui/ToyboxIcons.h"
+#include "components/NavBar.h"
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
 #include "components/UiAppHelpers.h"
@@ -1014,7 +1015,8 @@ void SettingsActivity::buildScreen(UiScreen& screen) {
   uiTarget.setFont(0, pixel ? UI_12_FONT_ID : toybox::kButtonFontId);
   uiTarget.setFont(4, pixel ? UI_10_FONT_ID : toybox::kLibraryFontId);
   const int hints = mappedInput.hasTouch() ? 0 : UITheme::getInstance().getMetrics().buttonHintsHeight;
-  pixelui::begin(screen, hints);
+  // v13: leave room for the shared bottom nav bar so the last row clears it.
+  pixelui::begin(screen, hints + (navTabIndex() >= 0 ? navbar::bottomReserve() : 0));
   // rowItems_ (label/actionValue) was built by rebuildRowItems() when the
   // category was last selected/rebuilt; only the live value text needs
   // refreshing here, by assigning into the existing rowValues_ strings (no
@@ -1070,6 +1072,11 @@ void SettingsActivity::buildScreen(UiScreen& screen) {
   syncTabListViewport(screen, props);
   settingsui::drawRows(screen, props, categoryHome);
 }
+
+// Top-level category home keeps the shared bar; a concrete settings category
+// is a sub-page, where the bar gives way to the full list ("bar disappears
+// inside a concrete page").
+int SettingsActivity::navTabIndex() const { return categoryHome ? navbar::TabSettings : -1; }
 
 void SettingsActivity::drawChrome() {
   // v9: keep the shared battery/clock strip, but no title, back arrow or

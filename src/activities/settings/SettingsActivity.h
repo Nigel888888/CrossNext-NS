@@ -250,6 +250,8 @@ class SettingsActivity final : public UiTabListActivity {
 
   void drawChrome() override;
   void drawFooter() override;
+  // v13: Settings is a top-level page; paint the shared bottom nav bar.
+  int navTabIndex() const override;
 
  public:
   explicit SettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);

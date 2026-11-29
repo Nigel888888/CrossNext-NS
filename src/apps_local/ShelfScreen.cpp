@@ -9,6 +9,7 @@
 
 #include "../../lib/GfxRenderer/ChromeRegion.h"
 #include <GfxRenderer.h>
+#include "components/NavBar.h"
 #include "components/UITheme.h"
 #include "ui/BackButton.h"
 #include "ui/ExtraIcons.h"
@@ -52,9 +53,13 @@ int rowHeight() {
   return 74;
 }
 int pagerReserve() { return chrome::lightHeader ? 60 : kPagerReserve; }
+// v13: the Apps folder is a top-level page with the shared bottom nav bar.
+// The bar reserve applies whether or not the list paginates, so the last row
+// and the page dots both clear it.
+int navReserve() { return navbar::bottomReserve(); }
 
 fui::Rect listBand(const fui::DeviceContext& device, bool hasPages) {
-  return pixelui::geometry(device, hasPages ? pagerReserve() : 0).body;
+  return pixelui::geometry(device, (hasPages ? pagerReserve() : 0) + navReserve()).body;
 }
 Paging pagingFor(const fui::DeviceContext& device, int count) {
   const int whole = std::min(9, std::max(1, int(listBand(device, false).height) / rowHeight()));
@@ -164,9 +169,10 @@ void buildMenu(toybox::Screen& screen, const MenuModel& model) {
     screen.button(headerHit, headerTarget);
   }
 
-  pixelui::begin(screen, model.pageCount > 1 ? pagerReserve() : 0);
+  pixelui::begin(screen, (model.pageCount > 1 ? pagerReserve() : 0) + navReserve());
   if (model.pageCount > 1) {
-    const auto body = pixelui::geometry(device).body;
+    // v13: the pager band sits on a body that clears the shared bottom bar.
+    const auto body = pixelui::geometry(device, navReserve()).body;
     const int rowsBottom = body.y + std::min(9, int(screen.body().height) / rowHeight()) * pixelui::kRowHeight;
     if (chrome::lightHeader) {
       const auto band = fui::makeRect(body.x, body.bottom() - 48, body.width, 48);

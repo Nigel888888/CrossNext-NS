@@ -9,6 +9,8 @@
 #include "MappedInputManager.h"
 #include "apps_local/ui/PixelMenuTheme.h"
 #include "apps_local/ui/SettingsMenuStyle.h"
+#include "components/NavBar.h"
+#include "components/NavBarActions.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
@@ -26,18 +28,33 @@ void UiListActivity::onEnter() {
   activeNav().reset();
   resetUi();
   app.on(ACTION_ROW, &UiListActivity::rowActionTrampoline, this);
+  // v13: top-level pages draw the shared nav bar and register its hit areas in
+  // the same FUI frame. Registering the action on every page is harmless (no
+  // hit area exists unless a page opts in via navTabIndex()).
+  app.on(navbar::ACTION, &UiListActivity::navActionTrampoline, this);
   app.setScreen(&UiListActivity::screenTrampoline, this);
   requestUpdate();
 }
 
 void UiListActivity::screenTrampoline(UiScreen& screen, void* user) {
-  static_cast<UiListActivity*>(user)->buildScreen(screen);
+  auto* self = static_cast<UiListActivity*>(user);
+  self->buildScreen(screen);
+  // v13: draw the shared bar LAST, inside the frame, so its hit areas join the
+  // same published interaction table as the page's rows. Pixels are identical
+  // to Home's bar, so FAST diff never drives this band across a tab switch.
+  const int tab = self->navTabIndex();
+  if (tab >= 0) navbar::draw(screen.frame(), self->renderer, screen.theme(), tab);
 }
 
 void UiListActivity::rowActionTrampoline(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<UiListActivity*>(user);
   if (event.value < 0 || event.value >= self->listCount()) return;
   self->onRowAction(event);
+}
+
+void UiListActivity::navActionTrampoline(const fui::ActionEvent& event, void* user) {
+  auto* self = static_cast<UiListActivity*>(user);
+  navbar::activate(event.value, self->renderer, self->mappedInput);
 }
 
 void UiListActivity::onRowAction(const fui::ActionEvent& event) {

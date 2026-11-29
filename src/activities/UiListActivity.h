@@ -66,6 +66,11 @@ class UiListActivity : public Activity, protected UiAppHost {
   virtual void drawChrome();
   // Button hints, drawn after the app renders. Default: Back/Select/Up/Down.
   virtual void drawFooter();
+  // v13 shared bottom nav bar. Return one of navbar::Tab* to draw the shared
+  // four-icon bar and route its taps, or -1 (default) for non-top-level pages.
+  // The bar is drawn inside the FUI frame after buildScreen() so its hit areas
+  // join the same published table; bytes must match Home's CoverGrid tab bar.
+  virtual int navTabIndex() const { return -1; }
 
   // --- helpers ---------------------------------------------------------------
   // Measure visibleRows for the screen band, apply follow-on-build, clamp the
@@ -89,6 +94,7 @@ class UiListActivity : public Activity, protected UiAppHost {
  private:
   static void screenTrampoline(UiScreen& screen, void* user);
   static void rowActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
+  static void navActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
   // Named apart from UiAppHost::routeTouch so the host overload stays visible
   // (not name-hidden) to subclasses with extra touch surfaces.
   bool routeListTouch();

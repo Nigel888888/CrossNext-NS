@@ -7,6 +7,8 @@
 
 #include "Shelf.h"
 #include "ShelfScreen.h"
+#include "components/NavBar.h"
+#include "components/NavBarActions.h"
 #include "ui/Toybox.h"
 #include "ui/ToyboxFonts.h"
 #include "ui/ToyboxTheme.h"
@@ -223,6 +225,10 @@ void ShelfFolderActivity::loop() {
   if (!input.touchReleased || !interactionsReady) return;
 
   const fui::ActionEvent event = interactions.route(input);
+  if (event.action == navbar::ACTION) {
+    navbar::activate(event.value, renderer, mappedInput);
+    return;
+  }
   if (event.action == shelfui::ActionOpen) {
     selected = event.value;
     const int item = itemAtRow(selected);
@@ -303,6 +309,11 @@ void ShelfFolderActivity::render(RenderLock&&) {
   model.renderer = &renderer;
   model.hideHeader = folder == 0;  // Apps navigation tab is icon-only in v9.
   shelfui::buildMenu(screen, model);
+
+  // v13: Apps is a top-level page; draw the shared bottom bar last, inside the
+  // same toybox frame so its hits join the interaction table. Byte-identical to
+  // Home's bar, so switching to/from Apps never drives the bar pixels.
+  navbar::draw(frame, renderer, screen.theme(), navbar::TabApps);
 
   interactionsReady = true;
   toybox::reportOverflow(interactions, self.title);
