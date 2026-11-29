@@ -21,7 +21,8 @@ class HomeCoverCache {
   void prepare();
   void invalidate();
   void invalidate(size_t index);
-  bool paint(freeink::ui::Rect rect, size_t index, const std::string& path, bool flat = false, bool fillSlot = false);
+  bool paint(freeink::ui::Rect rect, size_t index, const std::string& path, bool flat = false, bool fillSlot = false,
+             bool spine = true);
   bool hasImage(size_t index) const { return index < cachedCovers.size() && cachedCovers[index].image; }
 
  private:
@@ -33,6 +34,7 @@ class HomeCoverCache {
     bool image = false;
     bool flat = false;
     bool fillSlot = false;
+    bool spine = true;
   };
   HalMemory::PsramBuffer coverCache;
   // Native validation needs separate 32 KiB scratch: cached cover pixels must remain intact.

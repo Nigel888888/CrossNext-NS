@@ -274,7 +274,10 @@ void ShelfFolderActivity::render(RenderLock&&) {
   // the fold would otherwise be styled on a row that is never drawn.
   //
   // Derive the page from the current row so button and touch navigation agree.
-  const shelfui::Paging paging = shelfui::pagingFor(device, itemCount);
+  // v14: the top-level Apps page (folder 0, browsing) is a 3x4 icon grid; the
+  // show/hide chooser and any sub-folder stay on the classic list layout.
+  const bool gridMode = (folder == 0 && !choosing);
+  const shelfui::Paging paging = gridMode ? shelfui::gridPagingFor(itemCount) : shelfui::pagingFor(device, itemCount);
   rowsPerPage = paging.rowsPerPage;
   const int page = shelfui::pageFor(selected, rowsPerPage);
   const int first = shelfui::rowForPage(page, rowsPerPage);
@@ -308,7 +311,10 @@ void ShelfFolderActivity::render(RenderLock&&) {
   model.outputInverted = renderer.isOutputInverted();
   model.renderer = &renderer;
   model.hideHeader = folder == 0;  // Apps navigation tab is icon-only in v9.
-  shelfui::buildMenu(screen, model);
+  if (gridMode)
+    shelfui::buildGridMenu(screen, model);
+  else
+    shelfui::buildMenu(screen, model);
 
   // v13: Apps is a top-level page; draw the shared bottom bar last, inside the
   // same toybox frame so its hits join the interaction table. Byte-identical to

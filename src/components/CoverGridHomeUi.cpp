@@ -62,7 +62,10 @@ CoverGeometry coverGeometry(GfxRenderer& renderer, const fui::ThemeTokens& theme
   const int topInset = touch ? theme.spaceLg : theme.spaceSm + 4;
   const int tabGap = touch ? theme.spaceSm : 4;
   CoverGeometry out;
-  out.tabs = fui::makeRect(safe.x + hInset, safe.y + safe.height - theme.spaceSm - metrics.coverGridTabBarHeight,
+  // v14: pin the bar Y to a fixed gap (navbar::kBarBottomGap == 4) instead of
+  // the drifting theme.spaceSm, so all four pages share one stable bar rect.
+  constexpr int kBarBottomGap = 4;
+  out.tabs = fui::makeRect(safe.x + hInset, safe.y + safe.height - kBarBottomGap - metrics.coverGridTabBarHeight,
                            safe.width - hInset * 2, metrics.coverGridTabBarHeight);
   const int top = safe.y + topInset + metrics.batteryBarHeight + theme.spaceSm;
   out.body = fui::makeRect(safe.x + hInset, top, safe.width - hInset * 2, out.tabs.y - tabGap - top);
@@ -240,6 +243,10 @@ int CoverGridHomeUi::selectedAction(const MappedInputManager& input) {
     toggleBannerMenu();
     return BANNER_MENU;
   }
+  // v14: only a long-press on the calendar opens Reading Stats; a plain tap is
+  // ignored so it cannot be mistaken for a book selection.
+  if (touch.snap.touchReleased && pendingLongPress && pending == CALENDAR_MENU) return CALENDAR_MENU;
+  if (pending == CALENDAR_MENU) return -1;
   return touch.snap.touchReleased ? pending : -1;
 }
 
@@ -281,7 +288,8 @@ void CoverGridHomeUi::draw(UiScreen& screen) {
     if (!books->empty() && hits.nowReadingCover.w > 0 && hits.nowReadingCover.h > 0) {
       const fui::Rect cover{hits.nowReadingCover.x, hits.nowReadingCover.y, hits.nowReadingCover.w,
                             hits.nowReadingCover.h};
-      paintCover(cover, 0, false);
+      // v14: full 2:3 cover with no spine decoration (the stray vertical line).
+      paintCover(cover, 0, false, false);
     }
     // The custom panel paints with GfxRenderer directly, so it must register
     // its own touch targets. Reuse SELECT with a recent-book index, which
@@ -292,6 +300,9 @@ void CoverGridHomeUi::draw(UiScreen& screen) {
     };
     wire(hits.banner, BANNER_MENU, fui::InputTouch | fui::InputLongPress);
     for (int i = 0; i < hits.bannerChoiceCount; ++i) wire(hits.bannerChoices[i], bannerChoice(i));
+    // v14: calendar long-press -> Reading Stats. Skip while the wallpaper
+    // picker overlays the calendar band so its choices keep the touch.
+    if (!bannerMenuOpen) wire(hits.calendar, CALENDAR_MENU, fui::InputTouch | fui::InputLongPress);
     wire(hits.nowReading, 0);
     // v12: Recent Books skips the Now Reading book, so map the visible row
     // back to its real index in `books`.
@@ -744,13 +755,13 @@ bool CoverGridHomeUi::paintFramedCover(fui::DrawTarget& target, fui::Rect rect, 
   return paintCover(rect, index);
 }
 
-bool CoverGridHomeUi::paintCover(fui::Rect rect, size_t index, bool flat) {
+bool CoverGridHomeUi::paintCover(fui::Rect rect, size_t index, bool flat, bool spine) {
   if (index >= coverPaths.size() || index >= books->size()) return false;
   static const std::string noThumbnail;
   const auto& bookPath = (*books)[index].path;
   const auto& thumb = coverPaths[index];
   const bool absent = homecover::knownMissingCover(bookPath);
-  const bool painted = coverCache.paint(rect, index, absent ? noThumbnail : thumb, flat, flat);
+  const bool painted = coverCache.paint(rect, index, absent ? noThumbnail : thumb, flat, flat, spine);
   const bool resolved =
       coverCache.hasImage(index) || absent || (!thumb.empty() && homecover::knownMissingCover(bookPath, thumb));
   allCoversReady &= resolved;

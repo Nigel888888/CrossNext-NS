@@ -14,6 +14,10 @@ enum : fui::ActionId {
   ActionChoose = 4,
   ActionToggleShown = 5,
 };
+// v14: top-level Apps page is a 3x4 icon grid (12 per page).
+constexpr int kGridColumns = 3;
+constexpr int kGridRows = 4;
+constexpr int kGridPerPage = kGridColumns * kGridRows;
 extern const UiLabel kDoneChip;
 struct Paging {
   int rowsPerPage;
@@ -39,6 +43,9 @@ struct MenuModel {
   bool hideHeader = false;
 };
 Paging pagingFor(const fui::DeviceContext& device, int count);
+// v14: 3x4 grid paging for the top-level Apps page.
+Paging gridPagingFor(int count);
+void buildGridMenu(toybox::Screen& screen, const MenuModel& model);
 fui::Rect listBand(const fui::DeviceContext& device, bool hasPages);
 int pageFor(int selected, int rowsPerPage);
 int pageCountFor(int itemCount, int rowsPerPage);

@@ -644,6 +644,15 @@ void HomeActivity::loop() {
       requestUpdate();
       return;
     }
+    // v14: long-press on the calendar opens Reading Stats directly.
+    if (touched == CoverGridHomeUi::CALENDAR_MENU) {
+      auto stats = makeUniqueNoThrow<ReadingStatsActivity>(renderer, mappedInput);
+      if (stats)
+        activityManager.replaceActivity(std::move(stats));
+      else
+        LOG_ERR("HOME", "OOM: reading statistics (calendar)");
+      return;
+    }
     for (int i = 0; i < 3; ++i) {
       if (touched == CoverGridHomeUi::bannerChoice(i)) {
         coverGridUi->setBanner(i);

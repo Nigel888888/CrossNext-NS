@@ -42,6 +42,14 @@ enum Tab : int16_t { TabHome = 0, TabLibrary = 1, TabApps = 2, TabSettings = 3, 
 
 constexpr int COVER_CELL_INSET = 6;  // shared with CoverGridHomeUi::coverGeometry
 
+// v14: FIXED geometric constants for the bar. Do NOT derive these from the
+// shared ThemeTokens. spaceSm is recomputed as lineHeight/6 from whichever
+// target last called refreshSharedUiThemeTokens() (header paint, cover prep,
+// ...), so it drifts between renders -- which made the icons hop vertically
+// when switching pages and again after Library covers finished loading. The
+// bar is a fixed piece of screen furniture: pin it to the safe-area bottom.
+constexpr int kBarBottomGap = 4;  // was theme.spaceSm (default 4), now constant
+
 // Bar height from the active theme; BaseMetrics::coverGridTabBarHeight = 72.
 // Read through UITheme so a themed override cannot desync us from Home.
 inline int barHeight() { return UITheme::getInstance().getMetrics().coverGridTabBarHeight; }
@@ -52,16 +60,18 @@ inline int barHeight() { return UITheme::getInstance().getMetrics().coverGridTab
 inline int bottomReserve() { return barHeight() + 8; }
 
 // The exact bar rectangle Home uses in its Framed layout. Any page drawing the
-// bar MUST use this so the icons land on the same rows/columns. `theme` is the
-// caller screen's tokens; on this firmware its spaceSm is 4 on every page.
-inline fui::Rect barRect(GfxRenderer& renderer, const fui::ThemeTokens& theme) {
+// bar MUST use this so the icons land on the same rows/columns.
+// v14: `theme` is kept only for signature compatibility -- the rectangle no
+// longer reads any token from it (see kBarBottomGap). This keeps the four
+// pages byte-identical AND pixel-stable across cover-load / header repaints.
+inline fui::Rect barRect(GfxRenderer& renderer, const fui::ThemeTokens& /*theme*/) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true);
   const int hInset = std::max(0, int(metrics.headerSidePadding) - COVER_CELL_INSET - safe.x);
   // coverGeometry(): out.tabs starts at the bottom of the safe area, less the
   // small gap and the tab bar height; the Framed branch then narrows it by 12
   // on each side relative to body (body.x == safe.x + hInset).
-  const int tabsY = safe.y + safe.height - theme.spaceSm - metrics.coverGridTabBarHeight;
+  const int tabsY = safe.y + safe.height - kBarBottomGap - metrics.coverGridTabBarHeight;
   return fui::makeRect(static_cast<int16_t>(safe.x + hInset + 12), static_cast<int16_t>(tabsY),
                        static_cast<int16_t>(safe.width - hInset * 2 - 24),
                        static_cast<int16_t>(metrics.coverGridTabBarHeight));

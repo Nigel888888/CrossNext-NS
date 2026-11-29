@@ -40,6 +40,7 @@ struct HitAreas {
   HitArea banner{};
   HitArea bannerChoices[3]{};
   int bannerChoiceCount = 0;
+  HitArea calendar{};  // v14: long-press opens Reading Stats
   HitArea nowReading{};
   HitArea nowReadingCover{};
   HitArea recent[5]{};
@@ -204,8 +205,10 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   // ---- Band 2: compact month calendar ----
   // v12: start higher (the date line is gone) and extend lower so the grid
   // reclaims the freed space; weekday band and day cells both grow with it.
-  const int calTop = capY + 16;
-  const int calBottom = std::min(contentBottom - 150, calTop + 166);
+  // v14: enlarge the calendar a little; the whole weekday+day grid grows with
+  // this band. The lower clamp keeps enough footer room for Now/Recent Books.
+  const int calTop = capY + 12;
+  const int calBottom = std::min(contentBottom - 142, calTop + 182);
   std::tm first = local;
   first.tm_mday = 1;
   first.tm_hour = 12;
@@ -245,6 +248,10 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
     }
   }
   r.drawLine(x, calBottom + 1, x + w, calBottom + 1, 1, true);
+  // v14: hand the whole calendar band back so the host can wire a long-press
+  // to Reading Stats. Filled even while the wallpaper picker is open; the host
+  // decides whether to register it (it skips while the picker overlays this band).
+  if (hits) hits->calendar = {int16_t(x), int16_t(calTop), int16_t(w), int16_t(calBottom - calTop + 1)};
 
   // ---- Band 3: two-column footer ----
   // NOTOSERIF_* ids are loaded lazily by SdCardFontSystem (reader defaults) and
@@ -268,7 +275,8 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   const int listTop = footTop + 22;
   // v12: the centre divider now starts below the two section headers, level
   // with the book information in both columns.
-  r.drawLine(dividerX, listTop, dividerX, contentBottom - 4, 1, true);
+  // v14: shorten its lower end so it stops above the very bottom of the panel.
+  r.drawLine(dividerX, listTop, dividerX, contentBottom - 14, 1, true);
 
   if (hits) {
     hits->nowReading = {int16_t(x + 2), int16_t(listTop - 3), int16_t(std::max(0, leftW + 4)),
@@ -285,12 +293,20 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
 
   if (!books.empty()) {
     const RecentBook& cur = books.front();
-    // v12: grow the cover within the left column (up to the divider), but keep
-    // a clear gap above the book title that sits level with the last recent row.
+    // v14: show the COMPLETE 2:3 book cover and use as much of the left column
+    // as possible. Derive the width from the available height so the art is no
+    // longer centre-cropped at the top and bottom; cap by the column width and
+    // re-derive the height from that cap so the 2:3 ratio always holds.
     const int titleY = lastRecentY - 4;
     const int maxCoverH = std::max(60, titleY - listTop - 8);
-    const int coverW = std::min(190, std::max(60, leftW - 8));
-    const int coverH = std::min(maxCoverH, coverW * 4 / 3);
+    int coverH = maxCoverH;
+    int coverW = coverH * 2 / 3;
+    const int maxCoverW = std::max(60, leftW - 8);
+    if (coverW > maxCoverW) {
+      coverW = maxCoverW;
+      coverH = coverW * 3 / 2;
+    }
+    coverW = std::max(48, coverW);
     const int coverX = x + (leftW - coverW) / 2;
     const int coverY = listTop;
     // v12: no cover outline — it read as a vertical line painted on the art.

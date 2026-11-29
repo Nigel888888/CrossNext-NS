@@ -52,6 +52,7 @@ class CoverGridHomeUi final : public UiAppHost {
   bool takeThumbHeightChanged();
   static constexpr int PAGE_PREVIOUS = -6, PAGE_NEXT = -7, MENU_TOGGLE = -4, MENU_IGNORE = -8;
   static constexpr int BANNER_MENU = -9;
+  static constexpr int CALENDAR_MENU = -13;  // v14: long-press calendar -> Reading Stats
   static constexpr int bannerChoice(int index) { return -10 - index; }
   void toggleBannerMenu() { bannerMenuOpen = !bannerMenuOpen; }
   void closeBannerMenu() { bannerMenuOpen = false; }
@@ -75,7 +76,7 @@ class CoverGridHomeUi final : public UiAppHost {
   void drawTabs(UiScreen& screen, freeink::ui::Rect rect);
   bool paintFramedCover(freeink::ui::DrawTarget& target, freeink::ui::Rect rect, size_t index);
   void noteThumbHeight(int slotHeight);
-  bool paintCover(freeink::ui::Rect rect, size_t index, bool flat = false);
+  bool paintCover(freeink::ui::Rect rect, size_t index, bool flat = false, bool spine = true);
 
   HomeCoverCache coverCache;
   GfxRenderer& renderer;

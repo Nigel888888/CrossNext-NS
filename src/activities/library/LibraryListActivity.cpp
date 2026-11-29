@@ -2004,17 +2004,11 @@ void LibraryListActivity::buildGrid(UiScreen& screen) {
   gridPreparedCoverHeight =
       libraryui::preparationCoverHeight(screen.device(), facetFilter.active(), libraryui::kFooterHeight);
   const int pages = std::max(1, (count + pageSize - 1) / pageSize);
-  // NeuInk pager: page arrows on the top half, a quiet "N files" line below.
+  // NeuInk pager: page arrows on the top half. v14: the "N files" line was
+  // redundant (the pager already conveys position) and is no longer drawn.
   const auto pagerTop = fui::makeRect(grid.pager.x, grid.pager.y, grid.pager.width, 28);
   pageui::build(screen, pagerTop, first / pageSize + 1, pages, ACTION_GRID_PAGE, first / pageSize, ACTION_GRID_PAGE,
                 first / pageSize + 2, pixelui::kSmall, 28);
-  char filesText[40];
-  std::snprintf(filesText, sizeof(filesText), tr(STR_LIBRARY_FILES), static_cast<unsigned>(count));
-  fui::TextStyle filesStyle;
-  filesStyle.font = pixelui::kSmall;
-  filesStyle.maxLines = 1;
-  filesStyle.align = fui::TextAlign::Center;
-  screen.target().text(fui::makeRect(grid.pager.x, grid.pager.y + 28, grid.pager.width, 20), filesText, filesStyle);
   nav.top = first;
   nav.visibleRows = nav.drawnRows = pageSize;
   nav.drawnCount = count;

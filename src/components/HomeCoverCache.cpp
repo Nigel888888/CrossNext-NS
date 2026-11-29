@@ -49,11 +49,12 @@ bool HomeCoverCache::paintFlatBitmap(fui::Rect rect, bool fillSlot) {
   return homecover::paintBitmap(renderer, coverBitmap, rect, fillSlot);
 }
 
-bool HomeCoverCache::paint(fui::Rect rect, size_t index, const std::string& path, bool flat, bool fillSlot) {
+bool HomeCoverCache::paint(fui::Rect rect, size_t index, const std::string& path, bool flat, bool fillSlot, bool spine) {
   if (index >= cachedCovers.size()) return false;
   auto& cached = cachedCovers[index];
   uint8_t* const cacheData = coverCache.get();
-  if (coverCache && cached.valid && cached.flat == flat && cached.fillSlot == fillSlot && cached.rect.x == rect.x &&
+  if (coverCache && cached.valid && cached.flat == flat && cached.fillSlot == fillSlot && cached.spine == spine &&
+      cached.rect.x == rect.x &&
       cached.rect.y == rect.y && cached.rect.width == rect.width && cached.rect.height == rect.height &&
       renderer.copyBufferToRegion(rect.x, rect.y, rect.width, rect.height, cacheData + cached.offset, cached.bytes)) {
     return true;
@@ -75,7 +76,10 @@ bool HomeCoverCache::paint(fui::Rect rect, size_t index, const std::string& path
     }
     if (drawn) {
       renderer.drawRect(rect.x, rect.y, rect.width, rect.height);
-      if (!flat) {
+      // v14: the 3px black + 2px gray "spine" decoration was read as a stray
+      // vertical line over the Now Reading cover. Callers that show the whole
+      // 2:3 cover pass spine=false to suppress it.
+      if (!flat && spine) {
         constexpr int ART_SHIFT = 3;
         const int artLeft = std::max<int>(rect.x, rect.x + (rect.width - coverBitmap.getWidth()) / 2 + ART_SHIFT);
         renderer.fillRect(artLeft, rect.y, 3, rect.height);
@@ -103,6 +107,7 @@ bool HomeCoverCache::paint(fui::Rect rect, size_t index, const std::string& path
       cached.rect = rect;
       cached.flat = flat;
       cached.fillSlot = fillSlot;
+      cached.spine = spine;
       cached.valid =
           renderer.copyRegionToBuffer(rect.x, rect.y, rect.width, rect.height, cacheData + cached.offset, cached.bytes);
     }

@@ -78,6 +78,9 @@ int pageCountFor(const int itemCount, const int rowsPerPage) {
   return (itemCount + rowsPerPage - 1) / rowsPerPage;
 }
 
+// v14: fixed 3x4 grid paging for the top-level Apps page.
+Paging gridPagingFor(const int count) { return {kGridPerPage, pageCountFor(count, kGridPerPage)}; }
+
 int rowForPage(const int page, const int rowsPerPage) {
   if (rowsPerPage <= 0 || page <= 0) return 0;
   return page * rowsPerPage;
@@ -128,6 +131,84 @@ struct Rows {
   }
 };
 }  // namespace
+
+// v14: top-level Apps page as a 3x4 icon grid -- big picture, small label,
+// thin gray dividers. Layout and hits are drawn directly through DrawTarget so
+// it stays independent of the SDK list machinery; each cell routes ActionOpen
+// with the same absolute row value the list used, so ShelfFolderActivity's
+// open/hide logic needs no changes.
+void buildGridMenu(toybox::Screen& screen, const MenuModel& model) {
+  const auto device = screen.device();
+  const auto geometry = pixelui::geometry(device);
+  const auto& metrics = UITheme::getInstance().getMetrics();
+
+  // Keep the shared battery/clock strip, no title/back/full-width black band.
+  if (model.renderer)
+    GUI.drawHeader(*model.renderer,
+                   Rect{0, metrics.topPadding, model.renderer->getScreenWidth(), metrics.batteryBarHeight}, nullptr);
+  chrome::recordPaintedHeader(0, false);
+  backui::publish(false, geometry.back);
+
+  const bool hasPages = model.pageCount > 1;
+  // Reserve the shared nav bar plus a slim 44px band for the page dots; every
+  // remaining pixel goes to the 3x4 grid so the icons stay large.
+  pixelui::begin(screen, navReserve() + (hasPages ? 44 : 0));
+  const auto body = screen.body();
+
+  const auto gridPaint = fui::Paint::dither(fui::Color::LightGray);
+  const auto ink = fui::Paint::solid(fui::Color::Black);
+
+  // Page dots band sits just below the grid, above the shared nav bar.
+  if (hasPages) {
+    const auto dots = fui::makeRect(body.x, body.bottom(), body.width, 44);
+    drawPageDots(screen.target(), fui::makeRect(dots.x + 44, dots.y, dots.width - 88, dots.height), model.page + 1,
+                 model.pageCount);
+    for (int direction : {-1, 1}) {
+      const auto arrow = fui::makeRect(direction < 0 ? dots.x : dots.right() - 44, dots.y, 44, dots.height);
+      const bool enabled = model.page + direction >= 0 && model.page + direction < model.pageCount;
+      const int cx = arrow.x + arrow.width / 2, cy = arrow.y + arrow.height / 2;
+      const auto paint = enabled ? ink : gridPaint;
+      screen.target().line({int16_t(cx - direction * 4), int16_t(cy - 7)}, {int16_t(cx + direction * 4), int16_t(cy)},
+                           2, paint);
+      screen.target().line({int16_t(cx + direction * 4), int16_t(cy)}, {int16_t(cx - direction * 4), int16_t(cy + 7)},
+                           2, paint);
+      if (enabled) screen.frame().hit(arrow, ActionGoToPage, model.page + direction, fui::InputTouch);
+    }
+  }
+
+  const fui::Rect cells = body;
+  const int cellW = cells.width / kGridColumns;
+  const int cellH = cells.height / kGridRows;
+
+  // Thin gray grid lines (inner only), so cells read as one calm matrix.
+  for (int c = 1; c < kGridColumns; ++c)
+    screen.target().fill(fui::makeRect(int16_t(cells.x + c * cellW), cells.y, 1, cells.height), gridPaint);
+  for (int r = 1; r < kGridRows; ++r)
+    screen.target().fill(fui::makeRect(cells.x, int16_t(cells.y + r * cellH), cells.width, 1), gridPaint);
+
+  for (int i = 0; i < model.count && i < kGridPerPage; ++i) {
+    const int col = i % kGridColumns, row = i / kGridColumns;
+    const auto cell = fui::makeRect(int16_t(cells.x + col * cellW), int16_t(cells.y + row * cellH),
+                                    int16_t(cellW), int16_t(cellH));
+    // Big icon above, small label below; both centred in the cell.
+    const int labelH = 16;
+    const int iconBox = std::max(1, std::min(cellW, cellH - labelH - 6));
+    const int iconX = cell.x + (cell.width - iconBox) / 2;
+    const int iconY = cell.y + (cell.height - labelH - iconBox) / 2;
+    if (model.icons && model.icons[i])
+      screen.target().bitmap(fui::makeRect(int16_t(iconX), int16_t(iconY), int16_t(iconBox), int16_t(iconBox)),
+                             fui::bitmapFromIcon(*model.icons[i]), fui::BitmapMode::Contain, ink);
+    fui::TextStyle label;
+    label.font = pixelui::kSmall;
+    label.maxLines = 1;
+    label.align = fui::TextAlign::Center;
+    label.color = fui::Color::Black;
+    screen.target().text(fui::makeRect(cell.x, int16_t(cell.bottom() - labelH - 2), cell.width, labelH),
+                         model.items[i].label, label);
+    // Hit covers the whole cell; value is the absolute row (items[i].actionValue).
+    screen.frame().hit(cell, ActionOpen, model.items[i].actionValue, fui::InputTouch);
+  }
+}
 
 void buildMenu(toybox::Screen& screen, const MenuModel& model) {
   const bool choosing = model.checks != nullptr;
