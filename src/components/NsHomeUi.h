@@ -8,6 +8,7 @@
 // The bottom tab bar is drawn by CoverGridHomeUi::drawTabs(); this component
 // paints only the content area.
 
+#include <Bitmap.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <I18n.h>
@@ -38,7 +39,7 @@ struct HitArea {
 };
 struct HitAreas {
   HitArea banner{};
-  HitArea bannerChoices[3]{};
+  HitArea bannerChoices[4]{};  // v16: three built-ins + one local BMP slot
   int bannerChoiceCount = 0;
   HitArea calendar{};  // v14: long-press opens Reading Stats
   HitArea nowReading{};
@@ -61,8 +62,15 @@ inline constexpr BannerSpec kBanners[] = {
     {HomeBanner456x150, HomeBanner456x150_WIDTH, HomeBanner456x150_HEIGHT, "1"},
     {HomeBannerBoy456x150, HomeBannerBoy456x150_WIDTH, HomeBannerBoy456x150_HEIGHT, "2"},
     {HomeBannerGirl456x150, HomeBannerGirl456x150_WIDTH, HomeBannerGirl456x150_HEIGHT, "3"},
+    {nullptr, 0, 0, "4"},  // v16: local BMP from the SD card (drawn separately)
 };
 inline constexpr int kBannerCount = int(sizeof(kBanners) / sizeof(kBanners[0]));
+inline constexpr int kLocalBannerIndex = kBannerCount - 1;
+// Local wallpaper contract (documented for the user):
+//   path   : /.crosspoint/home-banner-local.bmp on the microSD card
+//   format : 1-bit (monochrome) Windows BMP, row order either way
+//   pixels : 456 x 150 (any size is accepted and letterboxed to fit)
+inline constexpr const char* kLocalBannerPath = "/.crosspoint/home-banner-local.bmp";
 
 inline const BannerSpec& bannerAt(int index) {
   if (index < 0 || index >= kBannerCount) index = 0;
@@ -96,7 +104,61 @@ inline void drawBannerPixels(GfxRenderer& r, const uint8_t bits[], int srcW, int
   }
 }
 
+// v16: user-provided BMP. Drawn pixel-by-pixel like the built-ins so the
+// portrait orientation transform is applied to every bit. A missing/invalid
+// file shows a crossed box instead of a silently blank slot.
+inline void drawLocalBannerPixels(GfxRenderer& r, int boxX, int boxY, int boxW, int boxH) {
+  bool drawn = false;
+  if (Storage.ready() && boxW > 0 && boxH > 0) {
+    HalFile file;
+    if (Storage.openFileForRead("NSHOME", kLocalBannerPath, file)) {
+      Bitmap bitmap(file, false);
+      if (bitmap.parseHeaders() == BmpReaderError::Ok && bitmap.is1Bit()) {
+        const int srcW = bitmap.getWidth(), srcH = bitmap.getHeight();
+        const int rowBytes = bitmap.getRowBytes();
+        if (srcW > 0 && srcH > 0 && rowBytes > 0 && rowBytes <= 1024 &&
+            bitmap.rewindToData() == BmpReaderError::Ok) {
+          std::vector<uint8_t> rows(size_t(rowBytes) * size_t(srcH));
+          bool ok = true;
+          for (int sy = 0; sy < srcH; ++sy) {
+            if (bitmap.readNext1BitRow(rows.data() + size_t(sy) * rowBytes) != BmpReaderError::Ok) {
+              ok = false;
+              break;
+            }
+          }
+          if (ok) {
+            const float scale = std::min(float(boxW) / float(srcW), float(boxH) / float(srcH));
+            const int drawW = std::max(1, int(srcW * scale));
+            const int drawH = std::max(1, int(srcH * scale));
+            const int drawX = boxX + (boxW - drawW) / 2;
+            const int drawY = boxY + (boxH - drawH) / 2;
+            for (int dy = 0; dy < drawH; ++dy) {
+              const int sy = std::min(srcH - 1, dy * srcH / drawH);
+              const uint8_t* row = rows.data() + size_t(sy) * rowBytes;
+              for (int dx = 0; dx < drawW; ++dx) {
+                const int sx = std::min(srcW - 1, dx * srcW / drawW);
+                const bool white = (row[sx >> 3] >> (7 - (sx & 7))) & 1u;
+                r.drawPixel(drawX + dx, drawY + dy, !white);
+              }
+            }
+            drawn = true;
+          }
+        }
+      }
+    }
+  }
+  if (!drawn && boxW > 0 && boxH > 0) {
+    r.drawRect(boxX, boxY, boxW, boxH, true);
+    r.drawLine(boxX + 2, boxY + 2, boxX + boxW - 3, boxY + boxH - 3, 1, true);
+    r.drawLine(boxX + boxW - 3, boxY + 2, boxX + 2, boxY + boxH - 3, 1, true);
+  }
+}
+
 inline void drawBanner(GfxRenderer& r, int index, int boxX, int boxY, int boxW, int boxH) {
+  if (index == kLocalBannerIndex) {
+    drawLocalBannerPixels(r, boxX, boxY, boxW, boxH);
+    return;
+  }
   const auto& spec = bannerAt(index);
   drawBannerPixels(r, spec.bits, spec.width, spec.height, boxX, boxY, boxW, boxH);
 }
@@ -332,7 +394,10 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   // The last row's progress bar is pinned to coverBarY so both columns' bars
   // finish on the same horizontal line; the other rows divide the slack evenly.
   const int listBarH = 6;
-  const int titleBarGap = 13;   // row title top -> its progress bar top
+  // v16: the v15 13px gap let the descender of SMALL_FONT_ID touch the bar
+  // below it. Lift every row title by 6px; lastTitleY is derived from the same
+  // gap so the fifth bar still lines up exactly with the cover's bar.
+  const int titleBarGap = 19;   // row title top -> its progress bar top
   const int headGap = 40;       // v15: larger gap under the "Recent Books" heading
   const int firstTitleY = coverY + 1 + headerH + headGap;
   const int lastTitleY = coverBarY - titleBarGap;
@@ -374,7 +439,7 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
         r.drawRect(px, previewY, previewW, previewH, true);
       }
       r.drawText(SMALL_FONT_ID, px + (previewW - 6) / 2, previewY + previewH + 3, kBanners[i].label, true);
-      if (hits && i < 3) {
+      if (hits && i < kBannerCount) {
         hits->bannerChoices[i] = {int16_t(px - 2), int16_t(previewY - 2), int16_t(previewW + 4),
                                   int16_t(previewH + 18)};
         hits->bannerChoiceCount = i + 1;

@@ -659,7 +659,9 @@ void HomeActivity::loop() {
         LOG_ERR("HOME", "OOM: reading statistics (calendar)");
       return;
     }
-    for (int i = 0; i < 3; ++i) {
+    // v16: four wallpaper slots (3 built-ins + local BMP). Hit areas are
+    // registered from nshome::kBannerCount, so this loop must match it.
+    for (int i = 0; i < 4; ++i) {
       if (touched == CoverGridHomeUi::bannerChoice(i)) {
         coverGridUi->setBanner(i);
         requestUpdate();

@@ -159,16 +159,9 @@ void buildGridMenu(toybox::Screen& screen, const MenuModel& model) {
   const int cellW = cells.width / kGridColumns;
   const int cellH = cells.height / kGridRows;
 
-  // Thin gray grid lines (inner only), so cells read as one calm matrix.
-  for (int c = 1; c < kGridColumns; ++c)
-    screen.target().fill(fui::makeRect(int16_t(cells.x + c * cellW), cells.y, 1, cells.height), gridPaint);
-  for (int r = 1; r < kGridRows; ++r)
-    screen.target().fill(fui::makeRect(cells.x, int16_t(cells.y + r * cellH), cells.width, 1), gridPaint);
-
-  // v15: close the matrix with a top and bottom rule so every cell reads as a
-  // fully bordered square (the inner lines above supply the other edges).
-  screen.target().fill(fui::makeRect(cells.x, cells.y, cells.width, 1), gridPaint);
-  screen.target().fill(fui::makeRect(cells.x, int16_t(cells.bottom() - 1), cells.width, 1), gridPaint);
+  // v16: the Apps grid is drawn as bare icons + labels only. The v15 light-gray
+  // inner/outer rules have been removed per feedback, while the page arrows and
+  // dots keep using gridPaint for their disabled state.
 
   for (int i = 0; i < model.count && i < kGridPerPage; ++i) {
     const int col = i % kGridColumns, row = i / kGridColumns;

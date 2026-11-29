@@ -63,7 +63,10 @@ constexpr bool isDescending(library::SortOrder order) {
          order == library::SortOrder::DateAddedDesc;
 }
 constexpr bool isRecentSort(library::SortOrder order) {
-  return order == library::SortOrder::RecentAsc || order == library::SortOrder::RecentDesc;
+  // v16: DateAdded and Recent share the same on-disk arrival permutation, so
+  // the fast pinned/cached path applies to both directions of each.
+  return order == library::SortOrder::RecentAsc || order == library::SortOrder::RecentDesc ||
+         order == library::SortOrder::DateAddedAsc || order == library::SortOrder::DateAddedDesc;
 }
 constexpr bool isFacetSort(library::SortOrder order) {
   return order == library::SortOrder::SeriesAsc || order == library::SortOrder::SeriesDesc ||
@@ -98,8 +101,10 @@ void LibraryListActivity::onEnter() {
   homeCardTotal = 0;
   homeCardFree = 0;
   activeTabIndex = 0;
+  // v16: landing grid is fixed to date-added order (newest first). No sort
+  // control is drawn any more, so the stored direction only flips the order.
   descendingTabs = SETTINGS.librarySortDirections & 1u;
-  sortOrder = descendingTabs & 1 ? library::SortOrder::RecentDesc : library::SortOrder::RecentAsc;
+  sortOrder = descendingTabs & 1 ? library::SortOrder::DateAddedDesc : library::SortOrder::DateAddedAsc;
   // Pin the recent grid so the landing screen is a tappable cover shelf.
   if (recentViewSetting() != 1) {
     recentViewSetting() = 1;
@@ -287,7 +292,8 @@ int LibraryListActivity::storeIndexFor(int entry) const {
   const int pinned = pinnedCount();
   if (!pinned || entry < 0) return -1;
   const int fullCount = pinned;
-  const int position = sortOrder == library::SortOrder::RecentAsc ? fullCount - 1 - entry : entry;
+  const bool ascending = sortOrder == library::SortOrder::RecentAsc || sortOrder == library::SortOrder::DateAddedAsc;
+  const int position = ascending ? fullCount - 1 - entry : entry;
   return position >= 0 && position < pinned ? position : -1;
 }
 
@@ -827,7 +833,7 @@ void LibraryListActivity::selectTab(const int index, const bool) {
   closeRouting();
   view = View::Books;
   activeTabIndex = 0;
-  sortOrder = descendingTabs & 1 ? library::SortOrder::RecentDesc : library::SortOrder::RecentAsc;
+  sortOrder = descendingTabs & 1 ? library::SortOrder::DateAddedDesc : library::SortOrder::DateAddedAsc;
   facetChoices.deactivate();
   facetFilter = {};
   query.clear();
@@ -1751,13 +1757,10 @@ bool LibraryListActivity::handleCustomInput() {
       }
     }
   }
-  if (mappedInput.wasSwipe() == MappedInputManager::SwipeDir::Right) {
-    if (view == View::Categories || (view == View::Books && activeTabIndex == 0))
-      onGoHome();
-    else
-      handleBackAction();
-    return true;
-  }
+  // v16: horizontal swipes never switch nav pages and never jump straight to
+  // Home. Inside the grid they page left/right; on the first page a right swipe
+  // steps back through the normal staged Back chain (search -> groups -> tabs
+  // -> parent), and a left swipe at the last page is simply consumed.
   if (gridView()) {
     const auto swipe = mappedInput.wasSwipe();
     if (!mappedInput.wasReleased(MappedInputManager::Button::Back) &&
@@ -1766,9 +1769,16 @@ bool LibraryListActivity::handleCustomInput() {
       const int page = std::max(0, selectedEntry()) / pageSize;
       const int next = std::clamp(page + (swipe == MappedInputManager::SwipeDir::Left ? 1 : -1), 0,
                                   std::max(0, (listCount() - 1) / pageSize));
-      if (next != page) moveRingTo(next * pageSize + 1);
+      if (next != page) {
+        moveRingTo(next * pageSize + 1);
+        return true;
+      }
+      if (swipe == MappedInputManager::SwipeDir::Right) handleBackAction();
       return true;
     }
+  } else if (mappedInput.wasSwipe() == MappedInputManager::SwipeDir::Right) {
+    handleBackAction();
+    return true;
   }
 
   if (lockNextConfirmRelease && mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
@@ -2531,12 +2541,11 @@ void LibraryListActivity::buildScreen(UiScreen& screen) {
                              (mappedInput.hasTouch() ? 0 : metrics.buttonHintsHeight) + navBottomReserve());
 
   if (view == View::Books && gridView()) {
-    // NeuInk-style landing: a single "Sort By: Recently Opened" pill replaces
-    // the three CrossNext tabs. The label opens the sort picker and the arrow
-    // on the right flips the direction, both through the existing ACTION_VIEW.
-    libraryui::sortBar(screen, tr(STR_LIBRARY_RECENTLY_OPENED), ACTION_VIEW, isDescending(sortOrder), false);
-    // v12: removed the "currently reading" title + progress line under the
-    // sort bar; the cover grid now starts directly below it.
+    // v16: the sort pill and the rule under it are gone. The grid starts at the
+    // top of the body, which lifts every cover by the old 50px + 4px bar; the
+    // page dots below continue to provide the only chrome in this view.
+    // Sort order is fixed to "date added" (see onEnter / applyFilter), so no
+    // sort hit rectangles are registered here either.
   } else {
     libraryui::filterTabs(screen, activeTabIndex, ACTION_TAB, ACTION_VIEW,
                           activeTabIndex == 0 ? isDescending(sortOrder) : bool(descendingTabs & 2));

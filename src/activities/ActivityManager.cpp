@@ -530,28 +530,12 @@ void ActivityManager::goToFullScreenMessage(std::string message, EpdFontFamily::
 }
 
 void ActivityManager::goHome(HomeMenuItem initialMenuItem, bool cleanInitialRefresh) {
-  // v11: keep the departed-page inference for all layouts. The four icon tabs
-  // are Home / Library / Apps / Settings; returning with Back must leave the
-  // selection underline on the tab the user came from. "ShelfFolder" is the
-  // Apps folder activity and maps to the Apps tab.
-  if (initialMenuItem == HomeMenuItem::NONE && currentActivity) {
-    const auto& activityName = currentActivity->name;
-    if (activityName == "FileBrowser") {
-      initialMenuItem = HomeMenuItem::FILE_BROWSER;
-    } else if (activityName == "Library") {
-      initialMenuItem = HomeMenuItem::LIBRARY;
-    } else if (activityName == "ShelfFolder") {
-      initialMenuItem = HomeMenuItem::APPS;
-    } else if (activityName == "OpdsBookBrowser" || activityName == "PluginCatalog") {
-      initialMenuItem = HomeMenuItem::OPDS_BROWSER;
-    } else if (activityName == "CrossPointWebServer") {
-      initialMenuItem = HomeMenuItem::FILE_TRANSFER;
-    } else if (activityName == "Settings") {
-      initialMenuItem = HomeMenuItem::SETTINGS_MENU;
-    } else if (activityName == "ReadingStats") {
-      initialMenuItem = HomeMenuItem::READING_STATS;
-    }
-  }
+  // v16: the black underline follows the page you are actually on. Every
+  // implicit return to Home (Back button, right swipe, shelf::leave, app exit)
+  // now resolves to the Home tab slot, so the marker never stays parked under
+  // Apps/Library/Settings after the screen has already changed to Home.
+  // Explicit callers that name a target still keep it.
+  if (initialMenuItem == HomeMenuItem::NONE) initialMenuItem = HomeMenuItem::GAMES;
   replaceActivity(std::make_unique<HomeActivity>(renderer, mappedInput, initialMenuItem, cleanInitialRefresh));
 }
 void ActivityManager::goToCrashReport() { replaceActivity(std::make_unique<CrashActivity>(renderer, mappedInput)); }
