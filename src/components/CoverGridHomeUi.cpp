@@ -293,7 +293,9 @@ void CoverGridHomeUi::draw(UiScreen& screen) {
     wire(hits.banner, BANNER_MENU, fui::InputTouch | fui::InputLongPress);
     for (int i = 0; i < hits.bannerChoiceCount; ++i) wire(hits.bannerChoices[i], bannerChoice(i));
     wire(hits.nowReading, 0);
-    for (int i = 0; i < hits.recentCount; ++i) wire(hits.recent[i], i);
+    // v12: Recent Books skips the Now Reading book, so map the visible row
+    // back to its real index in `books`.
+    for (int i = 0; i < hits.recentCount; ++i) wire(hits.recent[i], hits.recentStartIndex + i);
     tabRect.x = body.x + 12;
     tabRect.width = body.width - 24;
     drawTabs(screen, tabRect);

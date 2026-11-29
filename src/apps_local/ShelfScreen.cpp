@@ -4,6 +4,7 @@
 #include <I18n.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 #include "../../lib/GfxRenderer/ChromeRegion.h"
@@ -19,6 +20,33 @@ namespace shelfui {
 const UiLabel kDoneChip = trLabel(STR_UI_DONE_E782E7);
 constexpr int kPagerHeight = 64;
 constexpr int kPagerReserve = kPagerHeight + 16;
+
+// v12: Apps pagination uses a row of small rings; the current page is filled
+// solid black, the others are hollow. No numeric counter.
+void drawPageDots(fui::DrawTarget& target, fui::Rect band, int page, int pages) {
+  const auto ink = fui::Paint::solid(fui::Color::Black);
+  const int count = std::max(1, std::min(pages, 14));
+  const int radius = 4;
+  const int step = std::min(22, std::max(12, band.width / (count + 2)));
+  const int cy = band.y + band.height / 2;
+  const int x0 = band.x + (band.width - step * (count - 1)) / 2;
+  for (int n = 0; n < count; ++n) {
+    const int cx = x0 + n * step;
+    for (int dy = -radius; dy <= radius; ++dy) {
+      const int half = int(std::sqrt(float(radius * radius - dy * dy)));
+      if (n == page - 1) {
+        target.fill(fui::makeRect(int16_t(cx - half), int16_t(cy + dy), int16_t(half * 2 + 1), 1), ink);
+      } else {
+        if (half <= 1)
+          target.fill(fui::makeRect(int16_t(cx - 1), int16_t(cy + dy), 3, 1), ink);
+        else {
+          target.fill(fui::makeRect(int16_t(cx - half), int16_t(cy + dy), 2, 1), ink);
+          target.fill(fui::makeRect(int16_t(cx + half - 1), int16_t(cy + dy), 2, 1), ink);
+        }
+      }
+    }
+  }
+}
 int rowHeight() {
   if (!chrome::lightHeader) return pixelui::kRowHeight;
   return 74;
@@ -109,6 +137,8 @@ void buildMenu(toybox::Screen& screen, const MenuModel& model) {
       GUI.drawHeader(*model.renderer,
                      Rect{0, metrics.topPadding, model.renderer->getScreenWidth(), metrics.batteryBarHeight},
                      nullptr);
+    // v12: don't let the white status strip get inverted into a black band.
+    chrome::recordPaintedHeader(0, false);
     backui::publish(false, geometry.back);
   } else {
     pixelui::Header heading;
@@ -142,10 +172,9 @@ void buildMenu(toybox::Screen& screen, const MenuModel& model) {
       const auto band = fui::makeRect(body.x, body.bottom() - 48, body.width, 48);
       const auto ink = fui::Paint::solid(fui::Color::Black);
       screen.target().fill(fui::makeRect(band.x, band.y, band.width, 1), fui::Paint::dither(fui::Color::DarkGray));
-      fui::TextStyle style;
-      style.font = 0;
-      style.align = fui::TextAlign::Center;
-      screen.target().text(fui::makeRect(band.x + 48, band.y, band.width - 96, band.height), counter, style);
+      // v12: dots instead of the numeric "1/3" counter.
+      drawPageDots(screen.target(), fui::makeRect(band.x + 44, band.y, band.width - 88, band.height),
+                   model.page + 1, model.pageCount);
       for (int direction : {-1, 1}) {
         const auto arrow = fui::makeRect(direction < 0 ? band.x : band.right() - 48, band.y, 48, 48);
         const bool enabled = model.page + direction >= 0 && model.page + direction < model.pageCount;
@@ -159,8 +188,22 @@ void buildMenu(toybox::Screen& screen, const MenuModel& model) {
       }
     } else {
       const auto bar = pageui::afterContent(body, rowsBottom, kPagerHeight);
-      pageui::build(screen, bar, model.page + 1, model.pageCount, ActionGoToPage, model.page - 1, ActionGoToPage,
-                    model.page + 1, pixelui::kBody, kPagerHeight);
+      // v12: dots instead of numbers; keep the left/right page hits.
+      const auto ink = fui::Paint::solid(fui::Color::Black);
+      drawPageDots(screen.target(), fui::makeRect(bar.x + 44, bar.y, bar.width - 88, bar.height),
+                   model.page + 1, model.pageCount);
+      for (int direction : {-1, 1}) {
+        const auto arrow = fui::makeRect(direction < 0 ? bar.x : bar.right() - 44, bar.y, 44, bar.height);
+        const int enabled = model.page + direction >= 0 && model.page + direction < model.pageCount;
+        const int cx = arrow.x + arrow.width / 2, cy = arrow.y + arrow.height / 2, d = 8;
+        if (enabled) {
+          screen.target().line({int16_t(cx - direction * 4), int16_t(cy - d)}, {int16_t(cx + direction * 4), int16_t(cy)},
+                               2, ink);
+          screen.target().line({int16_t(cx + direction * 4), int16_t(cy)}, {int16_t(cx - direction * 4), int16_t(cy + d)},
+                               2, ink);
+          screen.frame().hit(arrow, ActionGoToPage, model.page + direction, fui::InputTouch);
+        }
+      }
     }
   }
   if (model.count <= 0) {

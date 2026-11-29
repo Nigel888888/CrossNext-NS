@@ -13,6 +13,7 @@
 #include "../activities/ActivityManager.h"
 #include "../activities/home/FileBrowserActivity.h"
 #include "../activities/network/CrossPointWebServerActivity.h"
+#include "../activities/plugins/PluginCatalogActivity.h"
 #include "ShelfFolderActivity.h"
 #include "ShelfHidden.h"
 #include "ShelfOrder.h"
@@ -32,6 +33,7 @@
 #include "tools/ToolsActivity.h"
 #include "toybattle/ToyBattleActivity.h"
 #include "ui/AppMenuIcons.h"
+#include "ui/HomeIcons.h"
 #include "ui/NavigationIcons.h"
 #include "wallpapers/WallpapersActivity.h"
 #include "wikipedia/WikipediaActivity.h"
@@ -65,6 +67,11 @@ constexpr shelf::Item kApps[] = {
     {"COUNTER", &appicons::Counter40, &ToolsActivity::counter},
     {"FOCUS", &appicons::Focus40, &FocusActivity::create},
     {"CALCULATOR", &appicons::Calculator40, &CalculatorActivity::create},
+    // v12: Plugins restored inside Apps (was only reachable from Settings/Home).
+    {"PLUGINS", &homeicons::Plugins40,
+     [](GfxRenderer& r, MappedInputManager& i) -> std::unique_ptr<Activity> {
+       return std::make_unique<PluginCatalogActivity>(r, i, false, PluginCatalogActivity::Origin::Home);
+     }},
 };
 
 // Only the Apps folder remains: games are gone and Files/Transfer live inside

@@ -8,11 +8,14 @@ ICON_OUT = ROOT / "src/apps_local/ui/V8NavIcons.h"
 BANNER_OUT = ROOT / "src/images/HomeBannerAlternates.h"
 CLIP = Path(r"C:/Users/Administrator/.workbuddy/clipboard-images")
 
+# (path, optional crop box in source pixels). NavSettings' source artwork has
+# a rounded-rectangle border baked in; crop 40px off each side so only the
+# three slider strokes remain. The other three sources are clean line art.
 ICONS = {
-    "NavHome": CLIP / "clipboard-2026-11-28T14-34-51-527Z-b08c8ea2.png",
-    "NavLibrary": CLIP / "clipboard-2026-11-28T14-34-51-528Z-b6420452.png",
-    "NavApps": CLIP / "clipboard-2026-11-28T14-34-51-529Z-79cc77e1.png",
-    "NavSettings": CLIP / "clipboard-2026-11-28T14-34-51-530Z-d2c2463a.png",
+    "NavHome": (CLIP / "clipboard-2026-11-28T14-34-51-527Z-b08c8ea2.png", None),
+    "NavLibrary": (CLIP / "clipboard-2026-11-28T14-34-51-528Z-b6420452.png", None),
+    "NavApps": (CLIP / "clipboard-2026-11-28T14-34-51-529Z-79cc77e1.png", None),
+    "NavSettings": (CLIP / "clipboard-2026-11-28T14-34-51-530Z-d2c2463a.png", (40, 40, 472, 472)),
 }
 BANNERS = {
     "HomeBannerBoy": ROOT.parent / "boy_banner_684x340_preview.png",
@@ -51,21 +54,32 @@ def format_bits(bits, indent="  ", per_row=24):
                      for i in range(0, len(bits), per_row))
 
 
-def make_icon(path, size=40, threshold=200):
+def make_icon(path, size=40, threshold=128, crop=None):
     gray = flat_gray(path)
+    if crop:
+        gray = gray.crop(crop)
     ink = gray.point(lambda v: 255 if v < threshold else 0)
     box = ink.getbbox()
     if box is None:
         raise ValueError(f"Empty icon: {path}")
     art = ink.crop(box)
     art.thumbnail((size - 4, size - 4), Image.Resampling.LANCZOS)
+    # Re-binarize AFTER LANCZOS. Without this, anti-aliased mid-grey pixels
+    # (including the source's faint rounded-corner frame) survive as "non-zero"
+    # and become ink, which is what painted a thin square outline around every
+    # glyph in the shipped firmware. Snap every pixel back to pure 0/255 first.
+    art = art.point(lambda v: 255 if v >= threshold else 0)
     # freeink::Icon is exposed to FreeInkUI as BitmapFormat::Mask1, whose
     # convention is bit 0 = draw (ink), bit 1 = transparent. pack_bits() maps a
     # light pixel (>=180) to bit 1 and a dark pixel to bit 0. So the glyph must
     # be DARK (0) and the surrounding square LIGHT (255): then the strokes are
     # drawn with the requested foreground color and the background stays clear.
     canvas = Image.new("L", (size, size), 255)
-    canvas.paste(Image.eval(art, lambda v: 0 if v else 255), ((size - art.width) // 2, (size - art.height) // 2))
+    ox, oy = (size - art.width) // 2, (size - art.height) // 2
+    for y in range(art.height):
+        for x in range(art.width):
+            if art.getpixel((x, y)) >= 128:  # glyph pixel -> ink
+                canvas.putpixel((ox + x, oy + y), 0)
     return pack_bits(canvas)
 
 
@@ -87,8 +101,9 @@ def generate_icons():
         "// clang-format off",
         "namespace v8nav {",
     ]
-    for name, path in ICONS.items():
-        bits, center_y = make_icon(path)
+    for name, source in ICONS.items():
+        path, crop = source
+        bits, center_y = make_icon(path, crop=crop)
         lines.extend([
             f"inline constexpr uint8_t {name}40Bits[] = {{",
             format_bits(bits),

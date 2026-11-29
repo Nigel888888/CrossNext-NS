@@ -59,17 +59,9 @@ void sortBar(Screen& screen, const char* label, fui::ActionId action, bool desce
   const auto box = screen.takeTop(screen.device().width > screen.device().height ? 48 : 56, 8);
   const auto ink = fui::Paint::solid(fui::Color::Black);
   const int side = 44;
-  fui::TextStyle style;
-  style.font = 4;
-  style.maxLines = 1;
-  style.bold = true;
-  const int prefix = std::min(int(box.width) / 2,
-                              int(screen.target().measureText(style.font, tr(STR_LIBRARY_SORT_BY), style).width) + 20);
-  screen.target().text(toybox::inkCentred(screen.target(), fui::makeRect(box.x + 8, box.y, prefix, box.height), style),
-                       tr(STR_LIBRARY_SORT_BY), style);
-  style.bold = false;
-  const auto value = fui::makeRect(box.x + prefix + 8, box.y, box.width - prefix - side - 16, box.height);
-  screen.target().text(toybox::inkCentred(screen.target(), value, style), label, style);
+  // v12: the "Sort By: Recently Opened" label is hidden; the right-hand sort
+  // icon and both touch targets (pick sort / reverse) stay exactly as before.
+  (void)label;
   const auto button = fui::makeRect(box.right() - side, box.y, side, box.height);
   const int x = button.x + 12, y = button.y + button.height / 2;
   const int direction = descending ? 1 : -1;

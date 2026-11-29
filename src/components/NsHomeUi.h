@@ -44,6 +44,9 @@ struct HitAreas {
   HitArea nowReadingCover{};
   HitArea recent[5]{};
   int recentCount = 0;
+  // v12: Recent Books no longer repeats the Now Reading title, so recent[i]
+  // maps to books[recentStartIndex + i].
+  int recentStartIndex = 0;
 };
 
 struct BannerSpec {
@@ -185,11 +188,10 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   drawBanner(r, bannerIndex, x, y, w, bannerH);
   if (hits) hits->banner = {int16_t(x), int16_t(y), int16_t(w), int16_t(bannerH)};
 
-  // ---- Date + read-this-month caption between banner and calendar ----
+  // ---- Read-this-month caption between banner and calendar ----
+  // v12: removed the numeric date line ("2026.11.29") to give the calendar
+  // more vertical room. The month-read total stays on the right.
   const int capY = y + bannerH;
-  char monthText[24];
-  std::snprintf(monthText, sizeof(monthText), "%04d.%02d.%02d", year, mon, todayDom);
-  r.drawText(SMALL_FONT_ID, x + 4, capY + 2, monthText, true);
   char readText[32];
   monthReadText(readText, sizeof(readText), year, mon, todayDom);
   if (readText[0]) {
@@ -200,8 +202,10 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   }
 
   // ---- Band 2: compact month calendar ----
-  const int calTop = capY + 24;
-  const int calBottom = std::min(contentBottom - 156, calTop + 152);
+  // v12: start higher (the date line is gone) and extend lower so the grid
+  // reclaims the freed space; weekday band and day cells both grow with it.
+  const int calTop = capY + 16;
+  const int calBottom = std::min(contentBottom - 150, calTop + 166);
   std::tm first = local;
   first.tm_mday = 1;
   first.tm_hour = 12;
@@ -247,36 +251,41 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   // are NOT inserted at boot. On the home screen drawText() with such an id
   // silently paints nothing, which made every book title disappear. The UI_*
   // faces are inserted unconditionally in setup() and carry the CJK fallback.
-  // v11 hierarchy: section header > Now Reading title > Recent Books row title.
+  // v12 hierarchy: section header > Now Reading title > Recent Books row title.
   constexpr int kHeaderFont = UI_10_FONT_ID;   // "Now Reading" / "Recent Books"
-  constexpr int kTitleFont = UI_10_FONT_ID;    // Now Reading book title
-  constexpr int kListFont = SMALL_FONT_ID;     // Recent Books row titles (smallest)
+  constexpr int kTitleFont = SMALL_FONT_ID;    // v12: Now Reading book title one size smaller
+  constexpr int kListFont = SMALL_FONT_ID;     // Recent Books row titles
   const int footTop = calBottom + 7;
   const int footH = contentBottom - footTop;
   const int dividerX = x + w * 47 / 100;
-  r.drawLine(dividerX, footTop + 2, dividerX, contentBottom - 4, 1, true);
   const int leftW = dividerX - x - 6;
   const int rightX = dividerX + 12;
   const int rightW = x + w - 6 - rightX;
 
   r.drawText(kHeaderFont, x + 4, footTop + 1, tr(STR_NSHOME_NOW_READING), true);
   r.drawText(kHeaderFont, rightX, footTop + 1, tr(STR_NSHOME_RECENT_READ), true);
-  r.drawLine(x, footTop + 22, dividerX - 6, footTop + 22, 1, true);
-  r.drawLine(rightX, footTop + 22, x + w, footTop + 22, 1, true);
-  const int listTop = footTop + 29;
+  // v12: removed the two short rules under the section headers.
+  const int listTop = footTop + 22;
+  // v12: the centre divider now starts below the two section headers, level
+  // with the book information in both columns.
+  r.drawLine(dividerX, listTop, dividerX, contentBottom - 4, 1, true);
 
   if (hits) {
     hits->nowReading = {int16_t(x + 2), int16_t(listTop - 3), int16_t(std::max(0, leftW + 4)),
                         int16_t(std::max(0, footH - 24))};
   }
 
-  const int rows = std::min<int>(5, static_cast<int>(books.size()));
+  // v12: Recent Books starts at index 1, skipping the Now Reading book so the
+  // two columns never show the same title.
+  const int recentStart = books.size() > 0 ? 1 : 0;
+  if (hits) hits->recentStartIndex = recentStart;
+  const int rows = std::min<int>(5, std::max(0, static_cast<int>(books.size()) - recentStart));
   const int rowH2 = std::max(46, (footH - 32) / 5);
   const int lastRecentY = listTop + 4 * rowH2;
 
   if (!books.empty()) {
     const RecentBook& cur = books.front();
-    // v11: grow the cover within the left column (up to the divider), but keep
+    // v12: grow the cover within the left column (up to the divider), but keep
     // a clear gap above the book title that sits level with the last recent row.
     const int titleY = lastRecentY - 4;
     const int maxCoverH = std::max(60, titleY - listTop - 8);
@@ -284,19 +293,19 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
     const int coverH = std::min(maxCoverH, coverW * 4 / 3);
     const int coverX = x + (leftW - coverW) / 2;
     const int coverY = listTop;
-    r.drawRect(coverX, coverY, coverW, coverH, true);
+    // v12: no cover outline — it read as a vertical line painted on the art.
     if (hits) hits->nowReadingCover = {int16_t(coverX), int16_t(coverY), int16_t(coverW), int16_t(coverH)};
 
     drawFittedText(r, kTitleFont, coverX, titleY, cur.title, leftW - 4);
     const int pct = loadBookProgress(cur.path);
-    // v11: widen the gap between title and progress bar.
+    // v12: widen the gap between title and progress bar.
     drawProgress(r, coverX, std::min(contentBottom - 9, titleY + 30), coverW, pct, 7);
   } else {
     r.drawText(kHeaderFont, x + 4, listTop, tr(STR_NSHOME_NO_BOOKS), true);
   }
 
   for (int i = 0; i < rows; ++i) {
-    const RecentBook& b = books[i];
+    const RecentBook& b = books[recentStart + i];
     const int ry = listTop + i * rowH2;
     if (hits && i < 5) {
       hits->recent[i] = {int16_t(rightX - 2), int16_t(ry - 2), int16_t(std::max(0, rightW + 4)),

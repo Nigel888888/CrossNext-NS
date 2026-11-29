@@ -16,6 +16,8 @@
 #include <Xtc.h>
 #include <SDCardManager.h>
 
+#include "../../lib/GfxRenderer/ChromeRegion.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -2226,6 +2228,10 @@ void LibraryListActivity::buildHeader(UiScreen& screen) {
   if (view == View::Books && gridView()) {
     const auto& metrics = UITheme::getInstance().getMetrics();
     GUI.drawHeader(renderer, Rect{0, metrics.topPadding, renderer.getScreenWidth(), metrics.batteryBarHeight}, nullptr);
+    // v12: keep the white status strip from being inverted into a black band
+    // at display time (Home/Settings don't hit this path). Disable the header
+    // polarity compensation for this untitled status strip.
+    chrome::recordPaintedHeader(0, false);
     backui::publish(false, pixelui::geometry(screen.device()).back);
 
     const auto device = screen.device();
@@ -2516,21 +2522,8 @@ void LibraryListActivity::buildScreen(UiScreen& screen) {
     // the three CrossNext tabs. The label opens the sort picker and the arrow
     // on the right flips the direction, both through the existing ACTION_VIEW.
     libraryui::sortBar(screen, tr(STR_LIBRARY_RECENTLY_OPENED), ACTION_VIEW, isDescending(sortOrder), false);
-    const auto& recents = RECENT_BOOKS.getBooks();
-    if (!recents.empty()) {
-      char caption[192];
-      const int pct = loadBookProgress(recents.front().path);
-      if (pct >= 0)
-        std::snprintf(caption, sizeof(caption), "%s · %d%%", recents.front().title.c_str(), pct);
-      else
-        std::snprintf(caption, sizeof(caption), "%s", recents.front().title.c_str());
-      fui::TextStyle style;
-      style.font = 3;
-      style.maxLines = 1;
-      // v9: tighten the gap under the sort bar so the cover grid starts higher
-      // and the shelf uses more of the portrait screen.
-      screen.target().text(screen.takeTop(26, 2), caption, style);
-    }
+    // v12: removed the "currently reading" title + progress line under the
+    // sort bar; the cover grid now starts directly below it.
   } else {
     libraryui::filterTabs(screen, activeTabIndex, ACTION_TAB, ACTION_VIEW,
                           activeTabIndex == 0 ? isDescending(sortOrder) : bool(descendingTabs & 2));
