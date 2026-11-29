@@ -7,6 +7,7 @@
 #include <cstdio>
 
 #include "../../lib/GfxRenderer/ChromeRegion.h"
+#include <GfxRenderer.h>
 #include "components/UITheme.h"
 #include "ui/BackButton.h"
 #include "ui/ExtraIcons.h"
