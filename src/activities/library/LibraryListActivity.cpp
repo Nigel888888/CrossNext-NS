@@ -2009,8 +2009,8 @@ void LibraryListActivity::buildGrid(UiScreen& screen) {
   // the shared nav bar; prev/next keep the same ACTION_GRID_PAGE routing.
   const int page = first / pageSize;
   const auto dotBand = fui::makeRect(grid.pager.x, grid.pager.y, grid.pager.width, 28);
-  const auto ink = fui::Paint::solid(fui::Color::Black);
-  const auto faint = fui::Paint::dither(fui::Color::LightGray);
+  const auto pagerInk = fui::Paint::solid(fui::Color::Black);
+  const auto pagerFaint = fui::Paint::dither(fui::Color::LightGray);
   pageui::drawDots(screen.target(), fui::makeRect(dotBand.x + 40, dotBand.y, dotBand.width - 80, dotBand.height),
                    page + 1, pages);
   for (int direction : {-1, 1}) {
@@ -2018,7 +2018,7 @@ void LibraryListActivity::buildGrid(UiScreen& screen) {
         fui::makeRect(direction < 0 ? dotBand.x : dotBand.right() - 40, dotBand.y, 40, dotBand.height);
     const bool enabled = page + direction >= 0 && page + direction < pages;
     const int cx = arrow.x + arrow.width / 2, cy = arrow.y + arrow.height / 2;
-    const auto paint = enabled ? ink : faint;
+    const auto paint = enabled ? pagerInk : pagerFaint;
     screen.target().line({int16_t(cx - direction * 4), int16_t(cy - 6)}, {int16_t(cx + direction * 4), int16_t(cy)},
                          2, paint);
     screen.target().line({int16_t(cx + direction * 4), int16_t(cy)}, {int16_t(cx - direction * 4), int16_t(cy + 6)},
