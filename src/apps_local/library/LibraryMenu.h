@@ -36,7 +36,9 @@ inline GridLayout gridLayout(const fui::DeviceContext& device, fui::Rect body) {
     out.rows = 1;
   }
   out.pager = fui::makeRect(body.x, body.bottom() - 52, body.width, 48);
-  body.height = std::max(1, int(body.height) - 64);
+  // v9: give the cover grid more vertical room, so each book cover grows and
+  // the shelf fills the portrait screen more fully. The pager band is unchanged.
+  body.height = std::max(1, int(body.height) - 56);
   out.area = body;
   return out;
 }

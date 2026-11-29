@@ -201,7 +201,7 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
 
   // ---- Band 2: compact month calendar ----
   const int calTop = capY + 24;
-  const int calBottom = std::min(contentBottom - 156, calTop + 144);
+  const int calBottom = std::min(contentBottom - 156, calTop + 152);
   std::tm first = local;
   first.tm_mday = 1;
   first.tm_hour = 12;
@@ -211,15 +211,16 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   const bool leap = (year % 4 == 0) && (year % 100 != 0 || year % 400 == 0);
   const int dim = kDaysInMonth[mon - 1] + (mon == 2 && leap ? 1 : 0);
 
-  const int calBodyTop = calTop + 17;
+  const int kWeekBand = 20;                 // weekday labels + divider band
+  const int calBodyTop = calTop + kWeekBand;
   const int gridH = std::max(1, calBottom - calBodyTop);
   const int colW = w / 7;
-  const int rowH = std::max(15, gridH / 6);
+  const int rowH = std::max(16, gridH / 6);
 
   static const char* kWeek[] = {"M", "T", "W", "T", "F", "S", "S"};
   for (int c = 0; c < 7; ++c)
-    r.drawText(SMALL_FONT_ID, x + c * colW + (colW - 6) / 2, calTop + 1, kWeek[c], true);
-  r.drawLine(x, calTop + 15, x + w, calTop + 15, 1, true);
+    r.drawText(SMALL_FONT_ID, x + c * colW + (colW - 6) / 2, calTop + 3, kWeek[c], true);
+  r.drawLine(x, calTop + kWeekBand - 2, x + w, calTop + kWeekBand - 2, 1, true);
 
   for (int d = 1; d <= dim; ++d) {
     const int slot = firstWd + d - 1;
@@ -238,7 +239,12 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   r.drawLine(x, calBottom + 1, x + w, calBottom + 1, 1, true);
 
   // ---- Band 3: two-column footer ----
-  constexpr int kCardFont = NOTOSERIF_16_FONT_ID;
+  // NOTOSERIF_* ids are loaded lazily by SdCardFontSystem (reader defaults) and
+  // are NOT inserted at boot. On the home screen drawText() with such an id
+  // silently paints nothing, which made every book title disappear. UI_12 is
+  // inserted unconditionally in setup() and carries the CJK fallback, so the
+  // card text always renders regardless of SD-card font availability.
+  constexpr int kCardFont = UI_12_FONT_ID;
   const int footTop = calBottom + 7;
   const int footH = contentBottom - footTop;
   const int dividerX = x + w * 47 / 100;

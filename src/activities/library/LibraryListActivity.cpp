@@ -2164,6 +2164,19 @@ void LibraryListActivity::buildGrid(UiScreen& screen) {
           fui::makeRect(art.x + 8, symbol.bottom() + 8, art.width - 16, art.bottom() - symbol.bottom() - 12),
           pixelTitle, style);
     }
+    // v9: overlay a small reading-progress bar at the bottom of every cover,
+    // matching the NSReaderOS home cards. Painted before the scene/grid cache
+    // snapshot so cached frames keep it.
+    const int pct = loadBookProgress(path);
+    if (pct >= 0 && card.width > 16) {
+      const int barH = 5;
+      const int barX = card.x + 4;
+      const int barY = card.bottom() - barH - 4;
+      const int barW = card.width - 8;
+      renderer.fillRect(barX, barY, barW, barH, false);
+      renderer.drawRect(barX, barY, barW, barH, true);
+      if (barW > 2) renderer.fillRect(barX + 1, barY + 1, std::max(1, (barW - 2) * pct / 100), barH - 2, true);
+    }
   }
   if (!cached && sceneKey && completeArtwork && !windowReadFailed && !index.ioFailed())
     homecover::storeScene(renderer, true);
@@ -2514,7 +2527,9 @@ void LibraryListActivity::buildScreen(UiScreen& screen) {
       fui::TextStyle style;
       style.font = 3;
       style.maxLines = 1;
-      screen.target().text(screen.takeTop(26, 6), caption, style);
+      // v9: tighten the gap under the sort bar so the cover grid starts higher
+      // and the shelf uses more of the portrait screen.
+      screen.target().text(screen.takeTop(26, 2), caption, style);
     }
   } else {
     libraryui::filterTabs(screen, activeTabIndex, ACTION_TAB, ACTION_VIEW,

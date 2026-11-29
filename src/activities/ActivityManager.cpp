@@ -530,7 +530,13 @@ void ActivityManager::goToFullScreenMessage(std::string message, EpdFontFamily::
 }
 
 void ActivityManager::goHome(HomeMenuItem initialMenuItem, bool cleanInitialRefresh) {
-  if (initialMenuItem == HomeMenuItem::NONE && currentActivity) {
+  // v9 custom home (HOME_FRAMED) uses four icon-only navigation tabs whose
+  // selection is derived from initialMenuItem. When returning from Library /
+  // Apps / Settings with NONE, the legacy inference below left the underline
+  // parked on the departed tab instead of the Home icon. In the custom home
+  // layout we deliberately skip that inference so selection resets to Home.
+  const bool customHome = SETTINGS.homeLayout == CrossPointSettings::HOME_FRAMED;
+  if (!customHome && initialMenuItem == HomeMenuItem::NONE && currentActivity) {
     const auto& activityName = currentActivity->name;
     if (activityName == "FileBrowser") {
       initialMenuItem = HomeMenuItem::FILE_BROWSER;

@@ -298,7 +298,10 @@ void CoverGridHomeUi::draw(UiScreen& screen) {
     tabRect.width = body.width - 24;
     drawTabs(screen, tabRect);
     drawHeaderBand();
-    allCoversReady = true;
+    // Do NOT force allCoversReady here: HomeActivity uses coversReady() to
+    // decide whether to kick off runIdleWork() -> prepareGridCover(), which is
+    // what actually generates the thumb BMPs. Forcing true meant covers were
+    // never generated and Now Reading stayed a placeholder forever.
     return;
   }
   if (loadingShell) {
