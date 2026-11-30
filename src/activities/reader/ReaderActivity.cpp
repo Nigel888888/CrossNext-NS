@@ -325,6 +325,16 @@ bool ReaderActivity::handleBackNavigation() {
                                            {this, [](void* ctx) { static_cast<ReaderActivity*>(ctx)->onGoHome(); }});
 }
 
+bool ReaderActivity::handleHomeGesture() {
+  // v22: reading body is a replaceActivity() top-level page with an empty
+  // stack, so "back one level" has no destination. The Home key must return
+  // to the home page. Overlays that subclass Activity (menu / clipping /
+  // dictionary) override handleHomeGesture() themselves, so they still step
+  // back one level and are unaffected by this implementation.
+  onGoHome();
+  return true;
+}
+
 void ReaderActivity::clearEndOfBookOptionsIfNeeded() {
   if (isAtEndOfBook() || !endOfBookOptionsReady.load(std::memory_order_acquire)) return;
 

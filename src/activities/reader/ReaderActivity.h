@@ -131,6 +131,12 @@ class ReaderActivity : public Activity {
   void render(RenderLock&& lock) override;
 
   bool isReaderActivity() const final { return true; }
+  // v22: the reader is a top-level page installed with replaceActivity(), so
+  // it has no stack entry to pop. v21's Home gesture fell through to a bare
+  // return and did nothing. Send the Home key straight back to the home page;
+  // reader overlays (menu, clipping, dictionary) override this themselves and
+  // keep stepping back one level.
+  bool handleHomeGesture() override;
   bool acceptsRemoteInput() const final { return pageRendered.load(std::memory_order_acquire); }
   bool acceptsReaderTextInput() const final {
     return pageRendered.load(std::memory_order_acquire) && !hasReadingOverlay();

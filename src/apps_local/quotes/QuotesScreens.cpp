@@ -101,7 +101,24 @@ void detailActions(toybox::Screen& s, const DetailModel& m) {
   const auto head = pixelui::geometry(s.device()).header;
   const auto safe = s.device().safeRect();
   const int y = head.bottom() - (72 + kControlHeight) / 2;
-  const auto more = makeRect(safe.right() - 10 - kControlHeight, y, kControlHeight, kControlHeight);
+  // v22: the Screen overload of pixelui::header() paints the battery (and,
+  // when enabled, its percentage) into the right edge of the band BEFORE it
+  // steps its own right edge back by titleReserve. These controls used to be
+  // anchored at safe.right()-10, which sat directly on top of that battery
+  // cluster, so the trash/star icons covered the battery/percentage.
+  //
+  // Anchor the group to the battery cluster's left edge instead, matching
+  // paintHeader()'s exact retreat (PixelMenu.cpp:133-158):
+  //   percent shown -> safe.right()-128 ; percent hidden -> safe.right()-56.
+  // This is deliberately NOT HeaderStatus::reserve() (106/46 = ink width);
+  // using that would leave the group ~8px inside the percent box. With this
+  // anchor the group's right edge equals the header's clock/title boundary,
+  // and detail()'s titleReserve already budgets the group's 200px, so the
+  // icons neither cover the status cluster nor collide with the clock/title.
+  const auto& status = s.headerStatus();
+  const int batteryRetreat = status.percent < 0 ? 14 : (status.showPercent ? 128 : 56);
+  const int groupRight = safe.right() - batteryRetreat;
+  const auto more = makeRect(groupRight - kControlHeight, y, kControlHeight, kControlHeight);
   const auto favorite = makeRect(more.x - kControlHeight - 8, y, kControlHeight, kControlHeight);
   const auto settings = makeRect(favorite.x - kControlHeight - 8, y, kControlHeight, kControlHeight);
   const auto ai = makeRect(settings.x - kControlHeight - 8, y, kControlHeight, kControlHeight);
