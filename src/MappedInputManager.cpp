@@ -450,6 +450,12 @@ bool MappedInputManager::wasHomeGesture() const {
   return gpio.hasHomeKey() ? homeAction == HomeButtonAction::Home : wasBottomEdgeUpSwipe();
 }
 
+bool MappedInputManager::wasHomeKeyTap() const {
+  // Only boards with a physical/capacitive Home key get this shortcut. On
+  // touch-only boards the bottom-edge gesture remains a one-level Back.
+  return gpio.hasHomeKey() && homeAction == HomeButtonAction::Home;
+}
+
 bool MappedInputManager::wasLightPanelGesture() const {
   // On lightless boards the same edge remains available to the reader menu.
   return Frontlight.present() && wasTopEdgeDownSwipe();

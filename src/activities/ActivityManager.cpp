@@ -236,6 +236,15 @@ void ActivityManager::loop() {
   }
 
   if (currentActivity && pendingAction == PendingAction::None) {
+    // v23: the Home key is a global "go to Home page" command, not a Back.
+    // It applies to the reader body, reader overlays, shelf apps and every
+    // nested page. Check it before the reader's text-settings gesture so a
+    // capacitive Home tap can never be swallowed as a menu trigger.
+    // Left/right edge swipes still use the one-level-back path below.
+    if (mappedInput.wasHomeKeyTap() && !currentActivity->isHomeActivity()) {
+      goHome();
+      return;
+    }
     // Reading reserves the bottom edge for format-aware text/page settings.
     // Resolve it before the global Home gesture on boards without a Home key.
     if ((currentActivity->isReaderActivity() || mappedInput.wasReaderTextSettingsGesture()) &&
@@ -243,10 +252,9 @@ void ActivityManager::loop() {
       return;
     }
     if (!currentActivity->isHomeActivity() && mappedInput.wasHomeGesture()) {
-      // v21: Home / right-swipe must step back one level, never jump straight
-      // to Home. Give the page its own handler first (reader menus, panels,
-      // clipped selection), then route shelf apps through leave() so they
-      // return to the Apps folder they came from.
+      // v21/v23: non-Home-key gestures (bottom-edge swipe, and the one-level
+      // handlers on reader overlays) still step back one level. The physical
+      // Home key was handled above and always jumps straight to Home.
       if (currentActivity->handleHomeGesture()) return;
       if (shelf::isOpenActivity(currentActivityName())) {
         shelf::leave(renderer, mappedInput);

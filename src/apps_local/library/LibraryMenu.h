@@ -40,9 +40,13 @@ inline GridLayout gridLayout(const fui::DeviceContext& device, fui::Rect body) {
   // it are tightened in sortBar()). v14 had pushed the area down 28px to centre
   // it; trim that to 12px while keeping the lower edge level with v14, so the
   // whole block reads higher without colliding with the page dots band.
+  // v23: the previous -40 height still left area.bottom() at body.bottom()-28,
+  // i.e. 24px INSIDE the pager band starting at body.bottom()-52. That is why
+  // the last row of covers painted over the dots/arrows. Reserve the pager
+  // plus a 20px air gap: area.bottom() = body.bottom()-72.
   out.area = body;
   out.area.y = static_cast<int16_t>(out.area.y + 12);
-  out.area.height = static_cast<int16_t>(std::max(1, int(out.area.height) - 40));
+  out.area.height = static_cast<int16_t>(std::max(1, int(out.area.height) - 84));
   return out;
 }
 

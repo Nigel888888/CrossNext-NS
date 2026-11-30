@@ -107,16 +107,15 @@ void detailActions(toybox::Screen& s, const DetailModel& m) {
   // anchored at safe.right()-10, which sat directly on top of that battery
   // cluster, so the trash/star icons covered the battery/percentage.
   //
-  // Anchor the group to the battery cluster's left edge instead, matching
-  // paintHeader()'s exact retreat (PixelMenu.cpp:133-158):
-  //   percent shown -> safe.right()-128 ; percent hidden -> safe.right()-56.
-  // This is deliberately NOT HeaderStatus::reserve() (106/46 = ink width);
-  // using that would leave the group ~8px inside the percent box. With this
-  // anchor the group's right edge equals the header's clock/title boundary,
-  // and detail()'s titleReserve already budgets the group's 200px, so the
-  // icons neither cover the status cluster nor collide with the clock/title.
+  // v23: v22 matched paintHeader()'s boundary exactly, which still left the
+  // hit boxes touching the percentage cell and could read as an overlap on the
+  // device. Leave a real 12px air gap after the status cluster:
+  //   percent shown -> safe.right()-140 ; hidden -> safe.right()-68 ;
+  //   no battery    -> safe.right()-24.
+  // titleReserve() below was widened by the same 8px so the clock/title stops
+  // exactly at the group's left edge instead of running underneath it.
   const auto& status = s.headerStatus();
-  const int batteryRetreat = status.percent < 0 ? 14 : (status.showPercent ? 128 : 56);
+  const int batteryRetreat = status.percent < 0 ? 24 : (status.showPercent ? 140 : 68);
   const int groupRight = safe.right() - batteryRetreat;
   const auto more = makeRect(groupRight - kControlHeight, y, kControlHeight, kControlHeight);
   const auto favorite = makeRect(more.x - kControlHeight - 8, y, kControlHeight, kControlHeight);
@@ -534,10 +533,12 @@ int detail(toybox::Screen& s, const DetailModel& m, pagedtext::Work& work, paged
   header.title = tr(STR_QUOTES_APP);
   header.clockText = s.headerStatus().clock;
   header.back = s.device().hasTouch;
-  // v20: four header controls (AI / settings / favorite / delete) plus the
+  // v20/v23: four header controls (AI / settings / favorite / delete) plus the
   // optional position label. The Screen overload also restores the battery
-  // block, so the clock no longer shifts right into the AI chip.
-  header.titleReserve = 4 * kControlHeight + 16 + (m.quoteCount > 1 ? quotePositionWidth(m.quoteCount) + 8 : 0);
+  // block, so the clock no longer shifts right into the AI chip. v23 widens
+  // the reserve from +16 to +24 to match the four 44px controls plus their
+  // three 8px gaps, after the extra status-bar air gap above.
+  header.titleReserve = 4 * kControlHeight + 24 + (m.quoteCount > 1 ? quotePositionWidth(m.quoteCount) + 8 : 0);
   pixelui::header(s, header);
   const auto b = pixelui::geometry(s.device()).body.inset({4, 4, 0, 4});
   detailActions(s, m);

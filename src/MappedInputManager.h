@@ -187,6 +187,10 @@ class MappedInputManager {
   // Home-key boards always use a short Home-key tap to exit. Reading reserves
   // the bottom edge for book controls; other boards retain their Home gesture.
   bool wasHomeGesture() const;
+  // v23: a real Home-key tap (not a bottom-edge swipe) must always jump to the
+  // Home page, including out of the reader and nested pages. Kept separate from
+  // wasHomeGesture() so edge/back gestures can still step one level.
+  bool wasHomeKeyTap() const;
   // Configured one-frame action, independent of the gesture that triggered it.
   HomeButtonAction homeButtonAction() const { return homeAction; }
   SideButtonAction sideButtonAction() const { return sideEvent.action; }
