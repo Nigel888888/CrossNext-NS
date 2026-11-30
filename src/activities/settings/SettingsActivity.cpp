@@ -568,7 +568,19 @@ void SettingsActivity::applyUiSettingChange(uint8_t CrossPointSettings::* valueP
 }
 
 bool SettingsActivity::handleCustomInput() {
-  return optionPopup.handleInput(mappedInput, [this] { requestUpdate(); });
+  if (optionPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return true;
+  // v16: a left-to-right swipe only steps back inside Settings. The physical
+  // Back key still leaves Settings for Home; the touch gesture does not.
+  if (mappedInput.wasSwipe() == MappedInputManager::SwipeDir::Right) {
+    if (currentSettings == &mangaSettings) {
+      closeManga();
+    } else if (!categoryHome) {
+      showCategoryHome();
+      requestUpdate();
+    }
+    return true;
+  }
+  return false;
 }
 
 void SettingsActivity::stepTab(const int direction) {

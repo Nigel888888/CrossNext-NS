@@ -1333,16 +1333,18 @@ void LibraryListActivity::applyFilter() {
   filteredCount = matchCount;
 }
 
-// Staged back-out, shared by the Back button and the header's back arrow:
-// clear the search, expand collapsed groups, return focus to the tabs, then
-// leave for home.
-void LibraryListActivity::handleBackAction() {
+// Staged back-out, shared by the Back button, the header's back arrow and
+// right swipes: clear the search, expand collapsed groups, return focus to the
+// tabs, then leave for Home. v16: a right swipe passes allowHome=false so the
+// last step only consumes the gesture at the landing grid. The physical Back
+// button and the header arrow keep the original Home exit.
+void LibraryListActivity::handleBackAction(bool allowHome) {
   if (!libraryReady()) {
-    onGoHome();
+    if (allowHome) onGoHome();
     return;
   }
   if (view == View::Home) {
-    onGoHome();
+    if (allowHome) onGoHome();
     return;
   }
   if (view == View::Settings) {
@@ -1354,7 +1356,8 @@ void LibraryListActivity::handleBackAction() {
     return;
   }
   if (view == View::Categories) {
-    onGoHome();
+    if (allowHome) onGoHome();
+    else selectTab(0, false);
     return;
   }
   if (facetFilter.active()) {
@@ -1376,8 +1379,13 @@ void LibraryListActivity::handleBackAction() {
     // Keep the current list and viewport while returning focus to the tabs.
     nav.selected = 0;
     requestUpdate();
-  } else {
+  } else if (allowHome) {
     onGoHome();
+  } else {
+    // v16: the landing grid is the top of the Library page. A right swipe
+    // stops here instead of switching to Home; only the nav bar or a normal
+    // Back action leaves the page. Do not request a repaint for a no-op.
+    return;
   }
 }
 
@@ -1773,11 +1781,11 @@ bool LibraryListActivity::handleCustomInput() {
         moveRingTo(next * pageSize + 1);
         return true;
       }
-      if (swipe == MappedInputManager::SwipeDir::Right) handleBackAction();
+      if (swipe == MappedInputManager::SwipeDir::Right) handleBackAction(false);
       return true;
     }
   } else if (mappedInput.wasSwipe() == MappedInputManager::SwipeDir::Right) {
-    handleBackAction();
+    handleBackAction(false);
     return true;
   }
 

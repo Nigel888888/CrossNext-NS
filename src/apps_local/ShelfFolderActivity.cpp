@@ -137,17 +137,15 @@ void ShelfFolderActivity::loop() {
   }
   const bool swipeBack = swipe == MappedInputManager::SwipeDir::Right && shelfui::pageFor(selected, rowsPerPage) == 0;
   if (swipeBack) {
-    // Back has two rules in this fork -- an app returns to its folder, a folder
-    // returns to Home -- and choosing adds the only exception: it closes the
-    // mode and stays put. A mode that Back walked straight out of would make
-    // Back mean "undo the thing I was doing" on the one screen where it is also
-    // the only way out of the app, and the taps are already saved by then.
+    // v16: a left-to-right swipe only steps back through the current page's
+    // hierarchy. Choosing mode closes first; on the Apps landing page there is
+    // no earlier page, so the gesture stops here instead of jumping to Home.
+    // The physical Back key and the header arrow still use shelf::leave().
     if (choosing) {
       setChoosing(false);
       return;
     }
-    // A folder's parent is Home. It does not name Home; leave() knows.
-    shelf::leave(renderer, mappedInput);
+    // Landing page: consume the swipe without a repaint so there is no flash.
     return;
   }
 

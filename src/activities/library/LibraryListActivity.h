@@ -134,8 +134,10 @@ class LibraryListActivity final : public UiTabListActivity {
   // Sub-screens act on button press, so a button still held when we resume must
   // not also act here. Records what to swallow on the next release.
   void swallowHeldReleases();
-  // Staged back-out shared by Button::Back and the header back arrow.
-  void handleBackAction();
+  // Staged back-out shared by Button::Back, the header back arrow and right
+  // swipes. v16: a right swipe passes allowHome=false, so it can only step
+  // through the in-page hierarchy and never jumps straight to Home.
+  void handleBackAction(bool allowHome = true);
   static void searchActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
   static void rebuildActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
   static void backActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
