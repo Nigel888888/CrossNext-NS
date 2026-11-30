@@ -67,9 +67,9 @@ constexpr shelf::Item kApps[] = {
     {"WORDS", &appicons_v18::Words40, &WordsActivity::create},
     {"CALENDAR", &appicons_v18::Calendar40, &ToolsActivity::calendar},
     {"CLOCK", &appicons_v18::Clock40, &ToolsActivity::clock},
-    {"COUNTER", &appicons::Counter40, &ToolsActivity::counter},
-    {"FOCUS", &appicons::Focus40, &FocusActivity::create},
-    {"CALCULATOR", &appicons::Calculator40, &CalculatorActivity::create},
+    {"COUNTER", &appicons_v18::Counter40, &ToolsActivity::counter},
+    {"FOCUS", &appicons_v18::Focus40, &FocusActivity::create},
+    {"CALCULATOR", &appicons_v18::Calculator40, &CalculatorActivity::create},
     // v12: Plugins restored inside Apps (was only reachable from Settings/Home).
     {"PLUGINS", &appicons_v18::Plugins40,
      [](GfxRenderer& r, MappedInputManager& i) -> std::unique_ptr<Activity> {

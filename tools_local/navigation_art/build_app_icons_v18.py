@@ -36,6 +36,11 @@ SOURCES = {
     # The JPG carries a light checkerboard background; threshold 180 drops it.
     "Words": ("clipboard-2026-11-30T08-04-40-500Z-127d1745.jpg", None),
     "Plugins": ("clipboard-2026-11-30T04-34-11-292Z-7f185699.png", None),
+    # v20b: three more user-supplied replacements; default 180 drops the
+    # checkerboard and the navy calculator still reads as solid black.
+    "Focus": ("clipboard-2026-11-30T10-58-59-586Z-5c1d4e0d.png", None),
+    "Counter": ("clipboard-2026-11-30T10-58-59-588Z-2ac0970e.png", None),
+    "Calculator": ("clipboard-2026-11-30T10-58-59-590Z-fa92eeda.png", None),
 }
 
 # Per-source binarisation thresholds. Stock-photo watermarks are mid-gray; a
