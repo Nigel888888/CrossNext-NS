@@ -85,6 +85,10 @@ void QuotesActivity::onEnter() {
                    mappedInput.isPressed(MappedInputManager::Button::NavPrevious));
   toybox::ensureFonts(renderer);
   savedDateFormat = quotesui::savedDateFormat();
+  // v18: reset the per-scan dedup state so every visit re-evaluates the whole
+  // clippings file identically.
+  seenBodyCount = 0;
+  scanBodyHash = quotes::kHashStart;
   if (Storage.exists("/My Clippings.txt")) {
     scanning = Storage.openFileForRead("QUOTES", "/My Clippings.txt", source);
     failed = !scanning;
@@ -132,7 +136,20 @@ void QuotesActivity::loadInlineExplain() {
   inlineWork = pagedtext::Work{};
   if (!quote.body || !*quote.body) return;
   std::string cached;
-  if (!AiExplainCache::get(quote.body, cached) || cached.empty()) return;
+  bool found = AiExplainCache::get(quote.body, cached) && !cached.empty();
+  if (!found) {
+    // v18: older AI-result cards wrote the answer into the clipping body and
+    // appended the source sentence as its last line. The cache is keyed by
+    // that sentence, so retry with the final line before giving up. Without
+    // this the inline answer (including the Chinese translation) is blank
+    // forever for every quote saved from the reader.
+    const char* lastLine = quote.body;
+    for (const char* p = quote.body; *p; ++p)
+      if (*p == '\n' && p[1]) lastLine = p + 1;
+    if (lastLine != quote.body && *lastLine)
+      found = AiExplainCache::get(lastLine, cached) && !cached.empty();
+  }
+  if (!found) return;
   std::snprintf(inlineExplain, sizeof(inlineExplain), "%s", cached.c_str());
   hasInlineExplain = true;
   quoteGlyphsReady = false;  // re-prime the face for the answer's Chinese glyphs
@@ -146,23 +163,40 @@ void QuotesActivity::turnInline(int step) {
   requestUpdate();
 }
 void QuotesActivity::recordQuote() {
+  const uint32_t start = nextStart;
   const uint32_t end = scanOffset;
+  uint64_t key = scanHash;
+  for (int n = 0; n < 4; ++n) key = quotes::hashByte(key, uint8_t(start >> (n * 8)));
+  const uint64_t bodyHash = scanBodyHash;
+  // v18: collapse the duplicate sentences left by earlier firmware, which
+  // saved the full AI answer (with a different "Added on" timestamp) every
+  // time. Hash only the body lines, not the timestamped header, so identical
+  // sentences compare equal regardless of when they were written.
+  bool duplicate = false;
+  for (int n = 0; n < seenBodyCount; ++n)
+    if (seenBodies[n] == bodyHash) {
+      duplicate = true;
+      break;
+    }
+  if (!duplicate && seenBodyCount < kDedupWindow) seenBodies[seenBodyCount++] = bodyHash;
+  // Reset every per-record accumulator before any early return.
+  scanBodyHash = quotes::kHashStart;
+  scanHeaderBytes = scanHeaderLines = 0;
+  nextStart = end;
+  scanHash = quotes::kHashStart;
+  if (duplicate) return;
   const int slot = count < quotes::kMax ? (oldest + count++) % quotes::kMax : oldest;
   if (count == quotes::kMax && entries[slot].end) oldest = (oldest + 1) % quotes::kMax;
   auto& entry = entries[slot];
   entry = {};
-  entry.start = nextStart;
+  entry.start = start;
   entry.end = end;
-  entry.key = scanHash;
-  for (int n = 0; n < 4; ++n) entry.key = quotes::hashByte(entry.key, uint8_t(nextStart >> (n * 8)));
+  entry.key = key;
   record[scanHeaderBytes] = 0;
   quotes::parse(record, quote, true);
   entry.book = quotes::hashByte(quotes::hash(quote.title), 0);
   for (const char* p = quote.author; *p; ++p) entry.book = quotes::hashByte(entry.book, uint8_t(*p));
   entry.page = std::clamp(quote.page, 0, 65535);
-  scanHeaderBytes = scanHeaderLines = 0;
-  nextStart = end;
-  scanHash = quotes::kHashStart;
 }
 void QuotesActivity::rebuild() {
   visibleCount = bookCount = favoriteCount = total = bookTotal = bookFavorites = 0;
@@ -669,6 +703,9 @@ void QuotesActivity::loop() {
       const auto c = scanBuffer[scanAt++];
       ++scanOffset;
       scanHash = quotes::hashByte(scanHash, c);
+      // v18: hash only the sentence body (after the two timestamped header
+      // lines) for dedup; the header's "Added on" time differs per save.
+      if (scanHeaderLines >= 2) scanBodyHash = quotes::hashByte(scanBodyHash, c);
       if (scanHeaderLines < 2 && scanHeaderBytes < sizeof(record) - 1) {
         record[scanHeaderBytes++] = char(c);
         if (c == '\n') ++scanHeaderLines;

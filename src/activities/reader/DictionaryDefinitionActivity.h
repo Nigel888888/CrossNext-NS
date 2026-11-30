@@ -142,4 +142,5 @@ class DictionaryDefinitionActivity final : public Activity, protected UiAppHost 
   std::string sourceSentence;
   bool aiResultCard = false;
   bool autoAiExplain = false;  // selected sentence: explain it as soon as the card opens
+  bool savedAsQuote = false;   // v18: one AI result card saves at most one quote
 };

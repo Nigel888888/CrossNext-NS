@@ -53,7 +53,11 @@ class CoverGridHomeUi final : public UiAppHost {
   static constexpr int PAGE_PREVIOUS = -6, PAGE_NEXT = -7, MENU_TOGGLE = -4, MENU_IGNORE = -8;
   static constexpr int BANNER_MENU = -9;
   static constexpr int CALENDAR_MENU = -13;  // v14: long-press calendar -> Reading Stats
-  static constexpr int bannerChoice(int index) { return -10 - index; }
+  // v18: banner choices must not collide with CALENDAR_MENU (-13). The old
+  // -10-index formula made bannerChoice(3) == -13, so selectedAction()'s
+  // `if (pending == CALENDAR_MENU) return -1;` swallowed the local-image slot
+  // and it could never be tapped. Move the whole banner block out of range.
+  static constexpr int bannerChoice(int index) { return -30 - index; }
   void toggleBannerMenu() { bannerMenuOpen = !bannerMenuOpen; }
   void closeBannerMenu() { bannerMenuOpen = false; }
   void setBanner(int index);

@@ -80,3 +80,37 @@ bool ClippingsManager::saveClipping(const std::string& bookTitle, const std::str
 
   return true;
 }
+
+bool ClippingsManager::hasClippingEndingWith(const std::string& text) {
+  if (text.empty()) return false;
+  HalFile file = Storage.open(CLIPPINGS_PATH, O_RDONLY);
+  if (!file) return false;
+  // Each saved clipping body ends with the selected sentence; compare whole
+  // lines so a sentence only quoted inside an explanation is not a false hit.
+  // Longest supported line matches ClippingsManager's own text cap.
+  static constexpr size_t MAX_LINE = 2048;
+  std::string line;
+  line.reserve(512);
+  bool found = false;
+  uint8_t chunk[512]{};
+  for (;;) {
+    const int bytes = file.read(chunk, sizeof(chunk));
+    if (bytes <= 0) break;
+    for (int i = 0; i < bytes; ++i) {
+      const char c = static_cast<char>(chunk[i]);
+      if (c == '\n') {
+        if (line == text) {
+          found = true;
+          break;
+        }
+        line.clear();
+      } else if (c != '\r') {
+        if (line.size() < MAX_LINE) line.push_back(c);
+        else line.clear();
+      }
+    }
+    if (found) break;
+  }
+  file.close();
+  return found;
+}

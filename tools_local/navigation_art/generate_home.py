@@ -3,7 +3,10 @@ from pathlib import Path
 import io
 
 from PIL import Image
-import resvg_py
+try:
+    import resvg_py
+except ImportError:  # PNG-only source sets do not need the SVG renderer
+    resvg_py = None
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'assets_local/home-icons'
@@ -23,6 +26,8 @@ def generate(source=SOURCE, output=OUTPUT, namespace='homeicons', sizes=(26, 32,
                 white = Image.new('RGBA', original.size, 'white')
                 image = Image.alpha_composite(white, original).convert('L')
             else:
+                if resvg_py is None:
+                    raise RuntimeError('resvg_py is required to render SVG icons: ' + path.name)
                 raw = resvg_py.svg_to_bytes(svg_path=str(path), width=512, height=512, background='white')
                 image = Image.open(io.BytesIO(raw)).convert('L')
             box = image.point(lambda v: 255 if v < 180 else 0).getbbox()

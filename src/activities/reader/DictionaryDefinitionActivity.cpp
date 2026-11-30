@@ -414,7 +414,10 @@ void DictionaryDefinitionActivity::loop() {
   RenderLock lock;
   const auto routed = routeTouch(mappedInput);
   if (historyDepth == 0 && (aiResultCard || source || captureNotice.attempted)) {
-    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+    // v18: a touch on the Save chip already routes dictionaryui::Save above.
+    // Ignore the Confirm that the same tap synthesizes, otherwise one tap
+    // writes two quotes (or two vocabulary entries).
+    if (!routed && mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
       if (aiResultCard)
         saveAsQuote();
       else if (captureNotice.token.valid)
@@ -856,16 +859,26 @@ void DictionaryDefinitionActivity::performAiExplain() {
 }
 
 void DictionaryDefinitionActivity::saveAsQuote() {
-  // Store the AI answer as a clipping so the Quotes app picks it up on its
-  // next scan. The cache key (source sentence) is kept in the body so the
-  // Quotes detail view can find the explanation offline.
-  std::string body = definition;
-  if (!sourceSentence.empty() && body.find(sourceSentence) == std::string::npos) {
-    body += "\n";
-    body += sourceSentence;
+  // v18: the tap and the physical Confirm can both reach this method in one
+  // interaction. One result card saves at most one quote.
+  if (savedAsQuote) return;
+  const std::string& body = sourceSentence.empty() ? definition : sourceSentence;
+  if (body.empty()) return;
+  // Save the sentence itself, not the AI answer. The Quotes detail view looks
+  // up the explanation by the sentence key, so storing the answer as the
+  // clipping body made that lookup miss forever (no inline Chinese answer).
+  // Skip a sentence that is already in the notebook so repeated explanations
+  // no longer pile up duplicate entries.
+  if (ClippingsManager::hasClippingEndingWith(body)) {
+    savedAsQuote = true;
+    noticeAt = millis();
+    noticeBrief = true;
+    requestUpdate();
+    return;
   }
   const bool ok = ClippingsManager::saveClipping(headword, "", "", 0, body);
   if (ok) {
+    savedAsQuote = true;
     noticeAt = millis();
     noticeBrief = true;
   } else {

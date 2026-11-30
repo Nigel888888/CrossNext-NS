@@ -32,6 +32,7 @@
 #include "study/StudyActivity.h"
 #include "tools/ToolsActivity.h"
 #include "toybattle/ToyBattleActivity.h"
+#include "ui/AppIconsV18.h"
 #include "ui/AppMenuIcons.h"
 #include "ui/HomeIcons.h"
 #include "ui/NavigationIcons.h"
@@ -46,29 +47,31 @@ namespace {
 // from the navigation bar; both have a (renderer, mappedInput, ...) constructor
 // so a small lambda adapters them to the shelf factory signature.
 constexpr shelf::Item kApps[] = {
+    // v18: twelve user-supplied icons, each app now has its own glyph instead
+    // of sharing Transfer/Wallpapers, Agenda/Calendar or Browse/Notes.
     {"BROWSE FILES", &appicons::Notes40,
      [](GfxRenderer& r, MappedInputManager& i) -> std::unique_ptr<Activity> {
        return std::make_unique<FileBrowserActivity>(r, i);
      }},
-    {"FILE TRANSFER", &appicons::Wallpapers40,
+    {"FILE TRANSFER", &appicons_v18::FileTransfer40,
      [](GfxRenderer& r, MappedInputManager& i) -> std::unique_ptr<Activity> {
        return std::make_unique<CrossPointWebServerActivity>(r, i);
      }},
-    {"TO DO LIST", &appicons::TodoList40, &NotesActivity::createTodo},
-    {"NOTES", &appicons::Notes40, &NotesActivity::create},
-    {"POMODORO", &appicons::Pomodoro40, &PomodoroActivity::create},
-    {"WALLPAPERS", &appicons::Wallpapers40, &WallpapersActivity::create},
-    {"QUOTES", &appicons::Quotes40, &QuotesActivity::create},
-    {"AGENDA", &appicons::Calendar40, &AgendaActivity::create},
-    {"FLASHCARDS", &appicons::Flashcards40, &FlashcardsActivity::create},
-    {"WORDS", &appicons::Words40, &WordsActivity::create},
-    {"CALENDAR", &appicons::Calendar40, &ToolsActivity::calendar},
-    {"CLOCK", &appicons::Clock40, &ToolsActivity::clock},
+    {"TO DO LIST", &appicons_v18::TodoList40, &NotesActivity::createTodo},
+    {"NOTES", &appicons_v18::Notes40, &NotesActivity::create},
+    {"POMODORO", &appicons_v18::Pomodoro40, &PomodoroActivity::create},
+    {"WALLPAPERS", &appicons_v18::Wallpapers40, &WallpapersActivity::create},
+    {"QUOTES", &appicons_v18::Quotes40, &QuotesActivity::create},
+    {"AGENDA", &appicons_v18::Agenda40, &AgendaActivity::create},
+    {"FLASHCARDS", &appicons_v18::Flashcards40, &FlashcardsActivity::create},
+    {"WORDS", &appicons_v18::Words40, &WordsActivity::create},
+    {"CALENDAR", &appicons_v18::Calendar40, &ToolsActivity::calendar},
+    {"CLOCK", &appicons_v18::Clock40, &ToolsActivity::clock},
     {"COUNTER", &appicons::Counter40, &ToolsActivity::counter},
     {"FOCUS", &appicons::Focus40, &FocusActivity::create},
     {"CALCULATOR", &appicons::Calculator40, &CalculatorActivity::create},
     // v12: Plugins restored inside Apps (was only reachable from Settings/Home).
-    {"PLUGINS", &homeicons::Plugins40,
+    {"PLUGINS", &appicons_v18::Plugins40,
      [](GfxRenderer& r, MappedInputManager& i) -> std::unique_ptr<Activity> {
        return std::make_unique<PluginCatalogActivity>(r, i, false, PluginCatalogActivity::Origin::Home);
      }},

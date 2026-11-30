@@ -70,7 +70,14 @@ class QuotesActivity final : public Activity {
   int count = 0, oldest = 0, visibleCount = 0, bookCount = 0, favoriteCount = 0, total = 0;
   int cachedCapacity = 0;
   int tab = 0, listPage = 0, selection = 0, bodyPage = 0, bodyPages = 1, rowCount = 0;
-  uint64_t selectedBook = 0, scanHash = quotes::kHashStart;
+  uint64_t selectedBook = 0, scanHash = quotes::kHashStart, scanBodyHash = quotes::kHashStart;
+  // v18: body hashes already recorded this scan, used to drop the duplicate
+  // entries left behind by earlier firmware's "save AI answer" button.
+  // Bounded window (duplicates arrive as adjacent clusters); avoids growing
+  // this already-large Activity by 4 KB on a memory-constrained device.
+  static constexpr int kDedupWindow = 64;
+  uint64_t seenBodies[kDedupWindow]{};
+  int seenBodyCount = 0;
   uint32_t nextStart = 0, scanOffset = 0, scanLength = 0;
   uint8_t scanBuffer[512]{};
   unsigned scanAt = 0, scanBytes = 0;
