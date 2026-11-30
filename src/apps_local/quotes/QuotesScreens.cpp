@@ -37,6 +37,13 @@ void orderControl(toybox::Screen& s, fui::Rect band, const char* label) {
   dashboard::hit(s, band, Sort);
 }
 
+// v20: compact checkbox used by the Quotes list manage mode. Filled = selected.
+void selectionBox(toybox::Screen& s, fui::Rect row, bool selected) {
+  const auto box = makeRect(row.x + 12, row.y + std::max(0, (row.height - 24) / 2), 24, 24);
+  if (selected) s.target().fill(box, dashboard::ink);
+  dashboard::frame(s, box);
+}
+
 void cardText(fui::DrawTarget& target, fui::Rect box, const char* value, fui::FontId font, int lines = 1,
               fui::TextAlign align = fui::TextAlign::Left) {
   const int fittingLines = box.height / std::max(1, int(target.lineHeight(font)));
@@ -108,9 +115,9 @@ void detailActions(toybox::Screen& s, const DetailModel& m) {
   dashboard::hit(s, settings, TextSettings);
   star(s, favorite.inset({8, 8, 8, 8}), m.favorite, true);
   dashboard::hit(s, favorite, Favorite);
-  // v19: the old "..." menu only held Delete + Cancel. Make Delete a visible
-  // trash button so it is discoverable without hunting through a popup.
-  compactart::draw(s, more.inset({8, 8, 8, 8}), compactart::Trash);
+  // v20: compactart::draw hardcodes black, which vanished on the black detail
+  // header. Paint the trash with the header ink so it is actually visible.
+  s.target().bitmap(more.inset({8, 8, 8, 8}), compactart::Trash, fui::BitmapMode::Contain, dashboard::paper);
   dashboard::hit(s, more, Delete);
 }
 
@@ -379,8 +386,12 @@ void list(toybox::Screen& s, const ListModel& m) {
   pixelui::Header header;
   header.title = m.inBook ? tr(STR_RT_BOOK_QUOTES) : tr(STR_QUOTES_APP);
   header.back = s.device().hasTouch;
-  header.mark = fui::bitmapFromIcon(navicons::Gear32);
-  header.markAction = TextSettings;
+  if (!m.manage) {
+    header.mark = fui::bitmapFromIcon(navicons::Gear32);
+    header.markAction = TextSettings;
+  }
+  header.secondaryLabel = m.manage ? tr(STR_CANCEL) : tr(STR_SELECT);
+  header.secondaryMarkAction = Manage;
   pixelui::header(s, header);
   const auto b = pixelui::geometry(s.device()).body.inset({4, 4, 0, 4});
   const bool books = m.tab == 1 && !m.inBook;
@@ -435,7 +446,10 @@ void list(toybox::Screen& s, const ListModel& m) {
     const auto r = makeRect(b.x, top + n * rowHeight, b.width, rowHeight - cardGap);
     dashboard::frame(s, r);
     if (books) {
-      statsart::draw(s, makeRect(r.x + 12, r.y + (r.height - 32) / 2, 32, 32), kBookIcon);
+      if (m.manage)
+        selectionBox(s, r, row.selected);
+      else
+        statsart::draw(s, makeRect(r.x + 12, r.y + (r.height - 32) / 2, 32, 32), kBookIcon);
       const int titleX = r.x + 56;
       const auto arrow = makeRect(r.right() - 28, r.y, 20, r.height);
       const int metaHeight = std::max(26, int(s.target().lineHeight(3)));
@@ -446,13 +460,14 @@ void list(toybox::Screen& s, const ListModel& m) {
       cardText(s.target(), makeRect(meta.x, meta.y, meta.width - countWidth - 8, meta.height), row.author, 3);
       cardText(s.target(), makeRect(meta.right() - countWidth, meta.y, countWidth, meta.height), label, 3, 1,
                fui::TextAlign::Right);
-      dashboard::chevron(s.target(), arrow);
-      dashboard::hit(s, r, Open, row.index);
+      if (!m.manage) dashboard::chevron(s.target(), arrow);
+      dashboard::hit(s, r, m.manage ? ToggleSelect : Open, row.index);
       continue;
     } else {
-      const int textX = r.x + kRowInset;
+      const int textX = r.x + (m.manage ? 44 : kRowInset);
       const auto arrow = makeRect(r.right() - 28, r.y, 20, r.height);
       const int textWidth = arrow.x - textX - 8;
+      if (m.manage) selectionBox(s, r, row.selected);
       const int metaHeight = std::max(26, int(s.target().lineHeight(3)));
       const auto meta = makeRect(textX, r.bottom() - metaHeight - 5, textWidth, metaHeight);
       cardText(s.target(), makeRect(textX, r.y + 4, textWidth, meta.y - r.y - 7), row.preview, pixelui::kSmall, 2);
@@ -464,8 +479,8 @@ void list(toybox::Screen& s, const ListModel& m) {
       } else if (*row.title) {
         iconLabel(s, meta, statsart::openBook, row.title, 3);
       }
-      dashboard::chevron(s.target(), arrow);
-      dashboard::hit(s, r, Open, row.index);
+      if (!m.manage) dashboard::chevron(s.target(), arrow);
+      dashboard::hit(s, r, m.manage ? ToggleSelect : Open, row.index);
     }
   }
 
@@ -475,9 +490,14 @@ void list(toybox::Screen& s, const ListModel& m) {
          fui::TextAlign::Center);
   }
   const auto footer = makeRect(b.x, b.bottom() - kControlHeight, b.width, kControlHeight);
-  if (m.pages > 1)
+  if (m.manage) {
+    const int w = (footer.width - 16) / 3;
+    button(s, makeRect(footer.x, footer.y, w, footer.height), tr(STR_MR_SELECT_ALL), SelectAll);
+    button(s, makeRect(footer.x + w + 8, footer.y, w, footer.height), tr(STR_DELETE), DeleteSelected, true);
+    button(s, makeRect(footer.right() - w, footer.y, w, footer.height), tr(STR_CANCEL), ExitManage);
+  } else if (m.pages > 1) {
     pageui::build(s, footer, m.page + 1, m.pages, Page, -1, Page, 1);
-  else if (oneBookPage) {
+  } else if (oneBookPage) {
     const auto count = pageui::layout(footer).count;
     dashboard::frame(s, count);
     pixelui::text(s.target(), count, "1 / 1", pixelui::kSmall, fui::Color::Black, fui::TextAlign::Center);
@@ -490,8 +510,11 @@ int detail(toybox::Screen& s, const DetailModel& m, pagedtext::Work& work, paged
   header.title = tr(STR_QUOTES_APP);
   header.clockText = s.headerStatus().clock;
   header.back = s.device().hasTouch;
-  header.titleReserve = 3 * kControlHeight + 16 + (m.quoteCount > 1 ? quotePositionWidth(m.quoteCount) + 8 : 0);
-  pixelui::header(s.target(), s.device(), header);
+  // v20: four header controls (AI / settings / favorite / delete) plus the
+  // optional position label. The Screen overload also restores the battery
+  // block, so the clock no longer shifts right into the AI chip.
+  header.titleReserve = 4 * kControlHeight + 16 + (m.quoteCount > 1 ? quotePositionWidth(m.quoteCount) + 8 : 0);
+  pixelui::header(s, header);
   const auto b = pixelui::geometry(s.device()).body.inset({4, 4, 0, 4});
   detailActions(s, m);
 

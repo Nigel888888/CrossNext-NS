@@ -27,6 +27,18 @@ std::string trim(const std::string& s) {
   return s.substr(b, e - b);
 }
 
+// Header names arrive lower-cased from SecureNet, but keep this tolerant if
+// that changes: conditional ICS sync must not depend on server casing.
+std::string headerValue(const pluginhttp::Headers& headers, const char* wanted) {
+  for (const auto& h : headers) {
+    std::string name = h.first;
+    std::transform(name.begin(), name.end(), name.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (name == wanted) return trim(h.second);
+  }
+  return std::string();
+}
+
 std::string truncateUtf8(const std::string& text, const size_t limit) {
   if (text.size() <= limit) return text;
   size_t end = limit;
@@ -182,6 +194,7 @@ std::string dateLabel(uint32_t dayOrdinal) {
 
 std::string AgendaStore::configPath() { return std::string(AGENDA_DIR) + "/subscription.txt"; }
 std::string AgendaStore::cachePath() { return std::string(AGENDA_DIR) + "/events.json"; }
+static std::string etagPath() { return std::string(AGENDA_DIR) + "/etag.txt"; }
 
 void AgendaStore::ensureDir() { ensureAgendaDir(); }
 
@@ -197,6 +210,20 @@ bool AgendaStore::saveUrl(const std::string& url) {
   ensureDir();
   if (url.size() > MAX_URL_LENGTH) return false;
   return Storage.writeFile(configPath().c_str(), String(url.c_str()));
+}
+
+bool AgendaStore::loadEtag(std::string& etag) {
+  etag.clear();
+  std::string text;
+  if (!Storage.readFileToString("AGENDA", etagPath().c_str(), MAX_ETAG_LENGTH + 1, text)) return false;
+  etag = trim(text);
+  return !etag.empty();
+}
+
+bool AgendaStore::saveEtag(const std::string& etag) {
+  if (etag.empty() || etag.size() > MAX_ETAG_LENGTH) return false;
+  ensureDir();
+  return Storage.writeFile(etagPath().c_str(), String(etag.c_str()));
 }
 
 bool AgendaStore::hasUrl() {
@@ -353,10 +380,25 @@ std::vector<AgendaStore::Event> AgendaStore::parseIcs(const std::string& text) {
 // ---- fetch --------------------------------------------------------------
 
 int AgendaStore::fetch(const std::string& url, std::vector<Event>& events,
-                       const std::function<bool()>& shouldAbort) {
+                       const std::function<bool()>& shouldAbort, bool* notModified) {
+  if (notModified) *notModified = false;
+  pluginhttp::Headers requestHeaders, responseHeaders;
+  std::string etag;
+  if (loadEtag(etag) && !etag.empty()) requestHeaders.emplace_back("If-None-Match", etag);
+
   String body;
-  const int status = pluginhttp::request(nullptr, url, "GET", "", {}, body, MAX_ICS_RESPONSE, nullptr, shouldAbort);
+  const int status = pluginhttp::request(nullptr, url, "GET", "", requestHeaders, body, MAX_ICS_RESPONSE,
+                                         &responseHeaders, shouldAbort);
+  if (status == 304) {
+    // Unchanged calendar: skip ICS parsing and the SD-card rewrite entirely.
+    if (notModified) *notModified = true;
+    return loadEvents(events) ? static_cast<int>(events.size()) : -1;
+  }
   if (status != 200) return -1;
+
+  const std::string newEtag = headerValue(responseHeaders, "etag");
+  if (!newEtag.empty()) saveEtag(newEtag);
+
   const std::string text(body.c_str(), body.length());
   if (text.find("BEGIN:VCALENDAR") == std::string::npos) return -1;
   std::vector<Event> parsed = parseIcs(text);

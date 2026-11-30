@@ -49,7 +49,7 @@ namespace {
 constexpr shelf::Item kApps[] = {
     // v18: twelve user-supplied icons, each app now has its own glyph instead
     // of sharing Transfer/Wallpapers, Agenda/Calendar or Browse/Notes.
-    {"BROWSE FILES", &appicons::Notes40,
+    {"BROWSE FILES", &appicons_v18::BrowseFiles40,
      [](GfxRenderer& r, MappedInputManager& i) -> std::unique_ptr<Activity> {
        return std::make_unique<FileBrowserActivity>(r, i);
      }},

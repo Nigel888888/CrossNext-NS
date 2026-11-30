@@ -26,6 +26,7 @@ class AgendaStore {
   static constexpr size_t MAX_TITLE_LENGTH = 160;
   static constexpr size_t MAX_DESC_LENGTH = 1024;
   static constexpr size_t MAX_URL_LENGTH = 512;
+  static constexpr size_t MAX_ETAG_LENGTH = 256;
 
   struct Event {
     std::string uid;
@@ -42,6 +43,8 @@ class AgendaStore {
   static bool loadUrl(std::string& url);
   static bool saveUrl(const std::string& url);
   static bool hasUrl();
+  static bool loadEtag(std::string& etag);
+  static bool saveEtag(const std::string& etag);
 
   // ---- cached events ----------------------------------------------------
   static std::string cachePath();
@@ -52,8 +55,9 @@ class AgendaStore {
   // Downloads `url`, parses VEVENT blocks and REPLACES the cache with the
   // result. Returns the event count, or -1 on a transport/parse failure.
   // `shouldAbort` is polled during network waits (watchdog + deadline).
+  // A 304 uses the existing events.json cache and sets `notModified` when given.
   static int fetch(const std::string& url, std::vector<Event>& events,
-                   const std::function<bool()>& shouldAbort);
+                   const std::function<bool()>& shouldAbort, bool* notModified = nullptr);
 
   // Parses one ICS document already in memory. Exposed for host tests.
   static std::vector<Event> parseIcs(const std::string& text);

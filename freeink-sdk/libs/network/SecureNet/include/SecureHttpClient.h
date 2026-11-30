@@ -274,7 +274,13 @@ class SecureHttpClient {
       _reportProgress = !discardBody && static_cast<bool>(_progress);
 
       bool reusableFraming = true;
-      if (transferEncoding.find("chunked") != std::string::npos) {
+      // 204/304 have no payload by definition. Without this guard a 304 with
+      // no Content-Length falls into readUntilClose() and waits for the full
+      // timeout, which would make conditional ICS sync slower, not faster.
+      const bool noBody = (_status == 204 || _status == 304);
+      if (noBody) {
+        _bodyComplete = true;
+      } else if (transferEncoding.find("chunked") != std::string::npos) {
         _bodyComplete = readChunked(*_conn, bodySink, shouldAbort);
       } else if (transferEncoding.empty() || transferEncoding == "identity") {
         if (_haveContentLength) {

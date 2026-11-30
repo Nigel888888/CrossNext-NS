@@ -23,16 +23,22 @@ enum : fui::ActionId {
   BookTab,
   AiExplain,
   AiExplainPage,
-  Delete
+  Delete,
+  Manage,
+  ToggleSelect,
+  SelectAll,
+  DeleteSelected,
+  ExitManage
 };
 struct Row {
   char title[192]{}, author[128]{}, preview[320]{};
   int index = 0, page = 0, count = 0;
+  bool selected = false;
 };
 struct ListModel {
   const Row* rows = nullptr;
   int visible = 0, total = 0, books = 0, favorites = 0, tab = 0, page = 0, pages = 1;
-  bool inBook = false, oldest = false, bookFavoritesOnly = false;
+  bool inBook = false, oldest = false, bookFavoritesOnly = false, manage = false;
   const char* title = "";
   const char* author = "";
   int bookTotal = 0, bookFavorites = 0;

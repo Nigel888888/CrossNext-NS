@@ -138,6 +138,16 @@ bool QuotesActivity::readQuote(int slot) {
   paragraph.pages = 0;
   return true;
 }
+void QuotesActivity::clearSelected() {
+  for (int i = 0; i < quotes::kMax; ++i) selected[i] = false;
+}
+void QuotesActivity::setManageMode(bool enabled) {
+  if (manageMode == enabled) return;
+  manageMode = enabled;
+  clearSelected();
+  interactionsReady = false;
+  requestUpdate();
+}
 const char* QuotesActivity::quoteSourceSentence() const {
   // v19: normalise both clipping shapes to the same cache key. New entries
   // contain only the sentence; older ones contain the AI answer followed by
@@ -279,6 +289,7 @@ void QuotesActivity::refresh(bool rebuildIndex, bool repaint) {
     readingui::copyText(r.preview, sizeof(r.preview), quote.body);
     r.index = n;
     r.page = quote.page;
+    r.selected = selected[slot];
     if (tab == 1 && !selectedBook) {
       for (int k = 0; k < count; ++k)
         if (!(entries[k].flags & quotes::kHidden) && entries[k].book == entries[slot].book) ++r.count;
@@ -357,6 +368,11 @@ void QuotesActivity::turn(int step) {
 void QuotesActivity::back() {
   if (view == View::Notice) {
     shelf::leave(renderer, mappedInput);
+    return;
+  }
+  // v20: Back first exits list manage mode instead of leaving Quotes.
+  if (view == View::List && manageMode) {
+    setManageMode(false);
     return;
   }
   if (view == View::Confirm || view == View::TextSettings || view == View::AiExplain) {
@@ -512,6 +528,7 @@ void QuotesActivity::route(int action, int value) {
   switch (action) {
     case quotesui::Tab:
       if (value < 0 || value > 2 || (value == tab && !selectedBook)) return;
+      setManageMode(false);
       tab = value;
       selectedBook = 0;
       bookFavoritesOnly = false;
@@ -521,15 +538,63 @@ void QuotesActivity::route(int action, int value) {
       break;
     case quotesui::BookTab:
       if (!selectedBook || value < 0 || value > 1 || bool(value) == bookFavoritesOnly) return;
+      setManageMode(false);
       bookFavoritesOnly = value == 1;
       listPage = 0;
       refresh();
       break;
     case quotesui::Sort:
+      setManageMode(false);
       oldFirst = !oldFirst;
       listPage = 0;
       refresh();
       break;
+    case quotesui::Manage:
+      if (view != View::List) return;
+      setManageMode(!manageMode);
+      break;
+    case quotesui::ExitManage:
+      if (view != View::List) return;
+      setManageMode(false);
+      break;
+    case quotesui::ToggleSelect: {
+      if (view != View::List || !manageMode || value < 0 || value >= visibleCount) return;
+      const int slot = visible[value];
+      selected[slot] = !selected[slot];
+      break;
+    }
+    case quotesui::SelectAll:
+      if (view != View::List || !manageMode) return;
+      for (int n = 0; n < visibleCount; ++n) selected[visible[n]] = true;
+      break;
+    case quotesui::DeleteSelected: {
+      if (view != View::List || !manageMode || !stateWritable) return;
+      bool any = false;
+      for (int n = 0; n < visibleCount; ++n) {
+        if (selected[visible[n]]) { any = true; break; }
+      }
+      if (!any) return;
+      uint8_t before[quotes::kMax];
+      for (int k = 0; k < count; ++k) before[k] = entries[k].flags;
+      for (int n = 0; n < visibleCount; ++n) {
+        const int slot = visible[n];
+        if (!selected[slot]) continue;
+        entries[slot].flags |= quotes::kHidden;
+        if (readQuote(slot)) {
+          const char* sentence = quoteSourceSentence();
+          if (sentence && *sentence) AiExplainCache::remove(sentence);
+          if (quote.body && quote.body != sentence) AiExplainCache::remove(quote.body);
+        }
+      }
+      if (!quotes::saveFlags(entries, count)) {
+        for (int k = 0; k < count; ++k) entries[k].flags = before[k];
+        fail();
+        return;
+      }
+      setManageMode(false);
+      refresh();
+      break;
+    }
     case quotesui::Open:
       if (value < 0 || value >= visibleCount) return;
       if (tab == 1 && !selectedBook) {
@@ -624,9 +689,14 @@ void QuotesActivity::route(int action, int value) {
         fail();
         return;
       }
-      // v19: dropping the notebook entry also drops its stale AI answer, so
-      // re-adding the same sentence later gets a fresh translation.
-      if (const char* sentence = quoteSourceSentence(); sentence && *sentence) AiExplainCache::remove(sentence);
+      // v19/v20: dropping the notebook entry also drops its stale AI answer,
+      // including the legacy whole-body key, so re-adding the same sentence
+      // later gets a fresh translation.
+      {
+        const char* sentence = quoteSourceSentence();
+        if (sentence && *sentence) AiExplainCache::remove(sentence);
+        if (quote.body && quote.body != sentence) AiExplainCache::remove(quote.body);
+      }
       view = View::List;
       refresh();
       break;
@@ -890,6 +960,7 @@ void QuotesActivity::render(RenderLock&&) {
     m.author = bookAuthor;
     m.bookTotal = bookTotal;
     m.bookFavorites = bookFavorites;
+    m.manage = manageMode;
     quotesui::list(s, m);
   }
   options.render(renderer);
@@ -899,8 +970,9 @@ void QuotesActivity::render(RenderLock&&) {
 }
 uint32_t QuotesActivity::surfaceMeaning() const {
   return (uint32_t(view) << 28) ^ (uint32_t(options.isActive()) << 27) ^ (uint32_t(bookFavoritesOnly) << 26) ^
-         (uint32_t(tab) << 24) ^ (uint32_t(oldFirst) << 23) ^ (uint32_t(bodyPage) << 16) ^ (uint32_t(listPage) << 12) ^
-         uint32_t(selection) ^ (uint32_t(selectedBook) ^ uint32_t(selectedBook >> 32)) ^
+         (uint32_t(tab) << 24) ^ (uint32_t(oldFirst) << 23) ^ (uint32_t(manageMode) << 22) ^
+         (uint32_t(bodyPage) << 16) ^ (uint32_t(listPage) << 12) ^ uint32_t(selection) ^
+         (uint32_t(selectedBook) ^ uint32_t(selectedBook >> 32)) ^
          (uint32_t(inlinePage) * 0x9E3779B9u) ^ (uint32_t(hasInlineExplain) * 0x85EBCA6Bu);
 }
 

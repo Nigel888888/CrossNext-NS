@@ -41,7 +41,7 @@ constexpr int DETAIL_BACK_PAD = 8;
 constexpr int CARD_GAP = 10;
 constexpr int CARD_RADIUS = 8;
 constexpr unsigned long MESSAGE_MS = 3000;
-constexpr unsigned long NETWORK_DEADLINE_MS = 60000;
+constexpr unsigned long NETWORK_DEADLINE_MS = 20000;  // v20: fail fast instead of holding the loop for a minute
 constexpr const char* UI_STATE_PATH = "/.crosspoint/agenda/ui-state.txt";
 
 // Process-wide cache: the event index is small but re-reading it on every
@@ -326,7 +326,9 @@ void AgendaActivity::loop() {
     const unsigned long started = millis();
     const auto keepAlive = [this, started]() { return networkShouldAbort(started); };
     std::vector<AgendaStore::Event> fetched;
-    const int count = AgendaStore::fetch(subscriptionUrl, fetched, keepAlive);
+    bool notModified = false;
+    const int count = AgendaStore::fetch(subscriptionUrl, fetched, keepAlive, &notModified);
+    (void)notModified;  // 304 already reused the cached event list; same user message
     resetTaskWatchdogIfSubscribed();
     if (count >= 0) {
       events = std::move(fetched);

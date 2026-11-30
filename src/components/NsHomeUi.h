@@ -364,8 +364,10 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
     const int pct = loadBookProgress(b.path);
     const int barY = ry + titleBarGap;
     drawProgress(r, rightX, barY, rightW, pct, listBarH);
-    // v19: soft row separator, exactly as wide as this row's progress bar.
-    drawSoftRule(r, rightX, barY + listBarH + 3, rightW);
+    // v20: soft row separator, exactly as wide as this row's progress bar.
+    // User asked for a visibly larger gap under the bar; +7 leaves the next
+    // row's title untouched even at the tightest 24px pitch.
+    drawSoftRule(r, rightX, barY + listBarH + 7, rightW);
   }
 
   // ---- Long-press wallpaper picker ----

@@ -54,6 +54,8 @@ class QuotesActivity final : public Activity {
   void turnInline(int step);
   void recordQuote();
   bool readQuote(int);
+  void clearSelected();
+  void setManageMode(bool enabled);
   void rebuild();
   void refresh(bool rebuildIndex = true, bool repaint = true);
   void route(int, int);
@@ -71,6 +73,8 @@ class QuotesActivity final : public Activity {
   quotes::Entry entries[quotes::kMax]{};
   uint16_t visible[quotes::kMax]{};
   uint16_t groups[quotes::kMax]{};
+  bool selected[quotes::kMax]{};  // v20: multi-select slots used by manage mode
+  bool manageMode = false;
   int count = 0, oldest = 0, visibleCount = 0, bookCount = 0, favoriteCount = 0, total = 0;
   int cachedCapacity = 0;
   int tab = 0, listPage = 0, selection = 0, bodyPage = 0, bodyPages = 1, rowCount = 0;

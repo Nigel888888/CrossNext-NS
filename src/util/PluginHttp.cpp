@@ -16,6 +16,20 @@
 namespace {
 constexpr size_t MAX_TOKEN_FILE_SIZE = 2 * 1024;
 
+// Subscription URLs carry their own read token in the path/query. Logs are
+// mirrored into the RTC ring and crash reports, so keep only scheme+host.
+std::string redactedUrl(const std::string& url) {
+  const auto scheme = url.find("://");
+  if (scheme == std::string::npos) return std::string("<url>");
+  const size_t hostStart = scheme + 3;
+  size_t hostEnd = url.find('/', hostStart);
+  if (hostEnd == std::string::npos) hostEnd = url.size();
+  std::string authority = url.substr(hostStart, hostEnd - hostStart);
+  const auto at = authority.find('@');
+  if (at != std::string::npos) authority = authority.substr(at + 1);
+  return url.substr(0, scheme + 3) + authority + "/<redacted>";
+}
+
 // Resolves the caller's reused TLS session (or `tmp`) into a configured,
 // connected client, or nullptr if begin() or the connection failed.
 freeink::SecureHttpClient* openClient(freeink::SecureHttpClient* session, freeink::SecureHttpClient& tmp,
@@ -237,7 +251,7 @@ int request(freeink::SecureHttpClient* session, const std::string& url, const st
   // its state ("authorization_pending") in 4xx response bodies.
   if (overflow || status < 0 || !http.responseComplete()) {
     LOG_ERR("PHTP", "API request failed: status=%d overflow=%d complete=%d %s", status, overflow,
-            http.responseComplete(), url.c_str());
+            http.responseComplete(), redactedUrl(url).c_str());
     return -1;
   }
   return status;
@@ -275,7 +289,7 @@ int requestToFile(freeink::SecureHttpClient* session, const std::string& url, co
   }
   if (!writeOk || status < 0 || !http.responseComplete()) {
     LOG_ERR("PHTP", "API request (to file) failed: status=%d writeOk=%d complete=%d %s", status, writeOk,
-            http.responseComplete(), url.c_str());
+            http.responseComplete(), redactedUrl(url).c_str());
     Storage.remove(destPath);
     return -1;
   }
