@@ -60,7 +60,7 @@ AiExplainClient::Result postPrompt(const std::string& userText, freeink::SecureH
         "You are a concise English reading assistant. Always answer in exactly three sections, "
         "in this order, each beginning on its own line with the label shown, followed by a colon:\n"
         "Paraphrase: <restate the sentence's meaning in simple, clear English, in context>\n"
-        "Translation: <give an accurate Chinese translation that fits the context>\n"
+        "Translation: <give an accurate Chinese translation that fits the context; this line MUST be in Chinese, never English>\n"
         "Language points: <briefly explain only the genuinely difficult items in the sentence - "
         "tricky phrases, fixed collocations, slang, idioms or proverbs. If there are none, say none. "
         "Do not explain ordinary words or grammar>\n"

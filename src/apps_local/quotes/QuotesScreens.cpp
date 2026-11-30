@@ -108,9 +108,10 @@ void detailActions(toybox::Screen& s, const DetailModel& m) {
   dashboard::hit(s, settings, TextSettings);
   star(s, favorite.inset({8, 8, 8, 8}), m.favorite, true);
   dashboard::hit(s, favorite, Favorite);
-  const int cx = more.x + more.width / 2, cy = more.y + more.height / 2;
-  for (int dx : {-9, 0, 9}) s.target().fill(makeRect(cx + dx - 2, cy - 2, 5, 5), dashboard::paper, 2);
-  dashboard::hit(s, more, Options);
+  // v19: the old "..." menu only held Delete + Cancel. Make Delete a visible
+  // trash button so it is discoverable without hunting through a popup.
+  compactart::draw(s, more.inset({8, 8, 8, 8}), compactart::Trash);
+  dashboard::hit(s, more, Delete);
 }
 
 void iconLabel(toybox::Screen& s, fui::Rect band, const fui::BitmapRef& icon, const char* label, int font) {

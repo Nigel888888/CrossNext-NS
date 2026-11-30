@@ -82,7 +82,15 @@ bool ClippingsManager::saveClipping(const std::string& bookTitle, const std::str
 }
 
 bool ClippingsManager::hasClippingEndingWith(const std::string& text) {
-  if (text.empty()) return false;
+  // Ignore trailing spaces/CR: the same sentence copied from different paths
+  // can differ only in trailing whitespace, which used to create duplicates.
+  const auto trimEnd = [](const std::string& value) {
+    size_t n = value.size();
+    while (n && static_cast<unsigned char>(value[n - 1]) <= ' ') --n;
+    return value.substr(0, n);
+  };
+  const std::string needle = trimEnd(text);
+  if (needle.empty()) return false;
   HalFile file = Storage.open(CLIPPINGS_PATH, O_RDONLY);
   if (!file) return false;
   // Each saved clipping body ends with the selected sentence; compare whole
@@ -99,7 +107,7 @@ bool ClippingsManager::hasClippingEndingWith(const std::string& text) {
     for (int i = 0; i < bytes; ++i) {
       const char c = static_cast<char>(chunk[i]);
       if (c == '\n') {
-        if (line == text) {
+        if (trimEnd(line) == needle) {
           found = true;
           break;
         }

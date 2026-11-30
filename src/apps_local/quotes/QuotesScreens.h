@@ -22,7 +22,8 @@ enum : fui::ActionId {
   Back,
   BookTab,
   AiExplain,
-  AiExplainPage
+  AiExplainPage,
+  Delete
 };
 struct Row {
   char title[192]{}, author[128]{}, preview[320]{};

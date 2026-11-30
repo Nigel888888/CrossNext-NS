@@ -22,7 +22,6 @@
 #include <vector>
 
 #include "../RecentBooksStore.h"
-#include "../apps_local/reading/ReadingStatsCore.h"
 #include "../fontIds.h"
 #include "../util/BookProgress.h"
 #include "images/HomeBanner.h"
@@ -166,52 +165,6 @@ inline void drawBanner(GfxRenderer& r, int index, const char* localPath, int box
   drawBannerPixels(r, spec.bits, spec.width, spec.height, boxX, boxY, boxW, boxH);
 }
 
-// Read the cached "read this month" total from the goal-days cache without
-// scanning the journal or touching the network. The cache is written by the
-// reading-stats / sleep screens; when absent, the caption is simply omitted.
-// The buffer is read at most once every 30 s.
-inline void monthReadText(char* out, size_t size, int year, int mon, int dom) {
-  out[0] = '\0';
-  constexpr size_t kBytes = 48 + 4 * readingstats::kHistoryDays + 4;
-  constexpr const char* kPath = "/.crosspoint/reading-history/goal-days.bin";
-  static uint8_t buf[kBytes];
-  static time_t lastCheck = 0;
-  static bool cached = false;
-  const time_t now = std::time(nullptr);
-  if (lastCheck && now - lastCheck < 30 && cached) {
-    // fall through to parse the buffer we already loaded
-  } else {
-    cached = false;
-    lastCheck = now;
-    HalFile file;
-    if (Storage.ready() && Storage.exists(kPath) &&
-        Storage.openFileForRead("NSHOME", kPath, file) && file.fileSize64() == kBytes &&
-        file.read(buf, kBytes) == static_cast<int>(kBytes)) {
-      cached = !std::memcmp(buf, "CGD1", 4);
-    }
-    file.close();
-  }
-  if (!cached) return;
-
-  auto le32 = [](const uint8_t* p) -> uint32_t {
-    return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
-  };
-  const int anchor = int(le32(buf + 4));
-  const int today = readingstats::dayIndex({year, mon, dom});
-  if (!anchor || !today) return;
-  const int last = std::min(today, anchor);  // cache may be one day old
-  const int first = readingstats::dayIndex({year, mon, 1});
-  if (last < first) return;
-  uint64_t seconds = 0;
-  for (int day = first; day <= last; ++day) {
-    const int idx = anchor - day;
-    if (idx >= 0 && idx < readingstats::kHistoryDays) seconds += le32(buf + 48 + 4 * idx);
-  }
-  if (!seconds) return;
-  const unsigned long long minutes = seconds / 60;
-  std::snprintf(out, size, "%lluh%02llm", minutes / 60, minutes % 60);
-}
-
 inline void drawFittedText(GfxRenderer& r, int fontId, int x, int y, const std::string& value, int maxWidth,
                            bool black = true) {
   if (maxWidth <= 0) return;
@@ -236,6 +189,12 @@ inline void drawProgress(GfxRenderer& r, const int x, const int y, const int wid
   if (pct >= 0 && width > 2) r.fillRect(x + 1, y + 1, std::max(1, (width - 2) * pct / 100), height - 2, true);
 }
 
+// 1-bit approximation of a light gray hairline: one black pixel then two
+// white pixels. Used under each Recent Books progress bar as a row divider.
+inline void drawSoftRule(GfxRenderer& r, const int x, const int y, const int width) {
+  for (int i = 0; i < width; i += 3) r.fillRect(x + i, y, std::min(1, width - i), 1, true);
+}
+
 // Paint the whole three-band panel into [x, y, x+w, y+h].
 // `books` is the already-loaded recent-books vector (index 0 = current read).
 inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<RecentBook>& books,
@@ -255,26 +214,12 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   drawBanner(r, bannerIndex, localBannerPath, x, y, w, bannerH);
   if (hits) hits->banner = {int16_t(x), int16_t(y), int16_t(w), int16_t(bannerH)};
 
-  // ---- Read-this-month caption between banner and calendar ----
-  // v12: removed the numeric date line ("2026.11.29") to give the calendar
-  // more vertical room. The month-read total stays on the right.
-  const int capY = y + bannerH;
-  char readText[32];
-  monthReadText(readText, sizeof(readText), year, mon, todayDom);
-  if (readText[0]) {
-    char caption[96];
-    std::snprintf(caption, sizeof(caption), tr(STR_NSHOME_MONTH_READ), readText);
-    const int wApprox = int(std::strlen(caption)) * 8;
-    r.drawText(SMALL_FONT_ID, x + w - 4 - wApprox, capY + 2, caption, true);
-  }
-
   // ---- Band 2: compact month calendar ----
-  // v12: start higher (the date line is gone) and extend lower so the grid
-  // reclaims the freed space; weekday band and day cells both grow with it.
-  // v14: enlarge the calendar a little; the whole weekday+day grid grows with
-  // this band. The lower clamp keeps enough footer room for Now/Recent Books.
-  const int calTop = capY + 12;
-  const int calBottom = std::min(contentBottom - 142, calTop + 182);
+  // v19: all reading-time captions above the calendar are gone. The reclaimed
+  // band goes back to the grid; the lower clamp still reserves footer room.
+  const int capY = y + bannerH;
+  const int calTop = capY + 2;
+  const int calBottom = std::min(contentBottom - 138, calTop + 198);
   std::tm first = local;
   first.tm_mday = 1;
   first.tm_hour = 12;
@@ -417,7 +362,10 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
     }
     drawFittedText(r, kListFont, rightX, ry, b.title, rightW);
     const int pct = loadBookProgress(b.path);
-    drawProgress(r, rightX, ry + titleBarGap, rightW, pct, listBarH);
+    const int barY = ry + titleBarGap;
+    drawProgress(r, rightX, barY, rightW, pct, listBarH);
+    // v19: soft row separator, exactly as wide as this row's progress bar.
+    drawSoftRule(r, rightX, barY + listBarH + 3, rightW);
   }
 
   // ---- Long-press wallpaper picker ----
