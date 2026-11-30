@@ -50,6 +50,8 @@ constexpr fui::ActionId SELECT = 1;
 constexpr int16_t COVER_CELL_INSET = 6;
 constexpr int COVER_ROW_EXTRA_HEIGHT = 8;
 constexpr const char* kBannerPreferencePath = "/.crosspoint/home-banner.txt";
+// v17: stores the full path of the user-picked BMP; no fixed folder or file name.
+constexpr const char* kBannerLocalPathPreference = "/.crosspoint/home-banner-path.txt";
 struct CoverGeometry {
   fui::Rect body, tabs;
   int rowGap, coverRowHeight, featuredHeight;
@@ -108,9 +110,15 @@ void coverBadge(fui::DrawTarget& target, fui::Rect rect) {
 CoverGridHomeUi::CoverGridHomeUi(GfxRenderer& renderer)
     : UiAppHost(renderer), coverCache(renderer), renderer(renderer) {
   char value[8]{};
-  if (Storage.ready() && Storage.readFileToBuffer(kBannerPreferencePath, value, sizeof(value) - 1)) {
-    const int index = std::atoi(value);
-    if (index >= 0 && index < nshome::kBannerCount) bannerIndexValue = index;
+  if (Storage.ready()) {
+    if (Storage.readFileToBuffer(kBannerPreferencePath, value, sizeof(value) - 1)) {
+      const int index = std::atoi(value);
+      if (index >= 0 && index < nshome::kBannerCount) bannerIndexValue = index;
+    }
+    char path[256]{};
+    if (Storage.readFileToBuffer(kBannerLocalPathPreference, path, sizeof(path) - 1) && path[0] == '/') {
+      localBannerPathValue = path;
+    }
   }
 }
 
@@ -121,6 +129,11 @@ void CoverGridHomeUi::setBanner(const int index) {
   char value[8]{};
   std::snprintf(value, sizeof(value), "%d", index);
   if (Storage.ready()) Storage.writeFile(kBannerPreferencePath, String(value));
+}
+
+void CoverGridHomeUi::setLocalBannerPath(const std::string& path) {
+  localBannerPathValue = path;
+  if (Storage.ready()) Storage.writeFile(kBannerLocalPathPreference, String(path.c_str()));
 }
 
 void CoverGridHomeUi::begin(const std::vector<RecentBook>& recent, bool opds, bool continuing, bool plugins) {
@@ -283,7 +296,8 @@ void CoverGridHomeUi::draw(UiScreen& screen) {
       if (coverPaths[0].empty()) refreshCoverPaths();
     }
     nshome::HitAreas hits;
-    nshome::draw(renderer, body.x, body.y, body.width, body.height, *books, bannerIndexValue, bannerMenuOpen, &hits);
+    nshome::draw(renderer, body.x, body.y, body.width, body.height, *books, bannerIndexValue, bannerMenuOpen, &hits,
+                 localBannerPathValue.c_str());
     // Paint the real current-book cover over the panel's placeholder.
     if (!books->empty() && hits.nowReadingCover.w > 0 && hits.nowReadingCover.h > 0) {
       const fui::Rect cover{hits.nowReadingCover.x, hits.nowReadingCover.y, hits.nowReadingCover.w,

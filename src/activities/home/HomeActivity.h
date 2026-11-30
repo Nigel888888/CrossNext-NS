@@ -102,6 +102,9 @@ class HomeActivity final : public Activity {
   void onFileTransferOpen();
   void onOpdsBrowserOpen();
   void onPluginsOpen();
+  // v17: local wallpaper = file picker over the whole SD card, not a fixed path.
+  void openLocalBannerPicker();
+  void onLocalBannerPickerResult(const ActivityResult& result);
 
   int getMenuItemCount() const;
   bool storeCoverBuffer();    // Store frame buffer for cover image

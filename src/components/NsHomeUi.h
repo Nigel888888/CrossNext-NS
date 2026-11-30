@@ -14,6 +14,7 @@
 #include <I18n.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <ctime>
 #include <cstdio>
 #include <cstring>
@@ -66,11 +67,10 @@ inline constexpr BannerSpec kBanners[] = {
 };
 inline constexpr int kBannerCount = int(sizeof(kBanners) / sizeof(kBanners[0]));
 inline constexpr int kLocalBannerIndex = kBannerCount - 1;
-// Local wallpaper contract (documented for the user):
-//   path   : /.crosspoint/home-banner-local.bmp on the microSD card
+// v17: the local wallpaper path is chosen with the SD-card file picker and
+// stored by CoverGridHomeUi, so there is no fixed folder or file name.
 //   format : 1-bit (monochrome) Windows BMP, row order either way
-//   pixels : 456 x 150 (any size is accepted and letterboxed to fit)
-inline constexpr const char* kLocalBannerPath = "/.crosspoint/home-banner-local.bmp";
+//   pixels : 456 x 150 recommended (any size is letterboxed to fit)
 
 inline const BannerSpec& bannerAt(int index) {
   if (index < 0 || index >= kBannerCount) index = 0;
@@ -104,20 +104,23 @@ inline void drawBannerPixels(GfxRenderer& r, const uint8_t bits[], int srcW, int
   }
 }
 
-// v16: user-provided BMP. Drawn pixel-by-pixel like the built-ins so the
+// v17: user-picked BMP. Drawn pixel-by-pixel like the built-ins so the
 // portrait orientation transform is applied to every bit. A missing/invalid
 // file shows a crossed box instead of a silently blank slot.
-inline void drawLocalBannerPixels(GfxRenderer& r, int boxX, int boxY, int boxW, int boxH) {
+inline void drawLocalBannerPixels(GfxRenderer& r, const char* path, int boxX, int boxY, int boxW, int boxH) {
   bool drawn = false;
-  if (Storage.ready() && boxW > 0 && boxH > 0) {
+  if (Storage.ready() && path && path[0] && boxW > 0 && boxH > 0) {
     HalFile file;
-    if (Storage.openFileForRead("NSHOME", kLocalBannerPath, file)) {
+    if (Storage.openFileForRead("NSHOME", path, file)) {
       Bitmap bitmap(file, false);
       if (bitmap.parseHeaders() == BmpReaderError::Ok && bitmap.is1Bit()) {
         const int srcW = bitmap.getWidth(), srcH = bitmap.getHeight();
         const int rowBytes = bitmap.getRowBytes();
-        if (srcW > 0 && srcH > 0 && rowBytes > 0 && rowBytes <= 1024 &&
-            bitmap.rewindToData() == BmpReaderError::Ok) {
+        // Bound the decode buffer: a huge arbitrary BMP must degrade to the
+        // crossed-box placeholder instead of aborting under -fno-exceptions.
+        const int64_t totalBytes = int64_t(rowBytes) * int64_t(srcH);
+        if (srcW > 0 && srcH > 0 && rowBytes > 0 && rowBytes <= 1024 && totalBytes > 0 &&
+            totalBytes <= 512 * 1024 && bitmap.rewindToData() == BmpReaderError::Ok) {
           std::vector<uint8_t> rows(size_t(rowBytes) * size_t(srcH));
           bool ok = true;
           for (int sy = 0; sy < srcH; ++sy) {
@@ -154,9 +157,9 @@ inline void drawLocalBannerPixels(GfxRenderer& r, int boxX, int boxY, int boxW, 
   }
 }
 
-inline void drawBanner(GfxRenderer& r, int index, int boxX, int boxY, int boxW, int boxH) {
+inline void drawBanner(GfxRenderer& r, int index, const char* localPath, int boxX, int boxY, int boxW, int boxH) {
   if (index == kLocalBannerIndex) {
-    drawLocalBannerPixels(r, boxX, boxY, boxW, boxH);
+    drawLocalBannerPixels(r, localPath, boxX, boxY, boxW, boxH);
     return;
   }
   const auto& spec = bannerAt(index);
@@ -236,7 +239,8 @@ inline void drawProgress(GfxRenderer& r, const int x, const int y, const int wid
 // Paint the whole three-band panel into [x, y, x+w, y+h].
 // `books` is the already-loaded recent-books vector (index 0 = current read).
 inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<RecentBook>& books,
-                 int bannerIndex = 0, bool bannerMenuOpen = false, HitAreas* hits = nullptr) {
+                 int bannerIndex = 0, bool bannerMenuOpen = false, HitAreas* hits = nullptr,
+                 const char* localBannerPath = nullptr) {
   const int contentBottom = y + h;
 
   std::time_t now = std::time(nullptr);
@@ -248,7 +252,7 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
 
   // ---- Band 1: wallpaper banner (456x150 landscape source, plotted per pixel) ----
   const int bannerH = std::min(h * 3 / 10, HomeBanner456x150_HEIGHT * w / HomeBanner456x150_WIDTH);
-  drawBanner(r, bannerIndex, x, y, w, bannerH);
+  drawBanner(r, bannerIndex, localBannerPath, x, y, w, bannerH);
   if (hits) hits->banner = {int16_t(x), int16_t(y), int16_t(w), int16_t(bannerH)};
 
   // ---- Read-this-month caption between banner and calendar ----
@@ -432,7 +436,7 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
     if (hits) hits->bannerChoiceCount = 0;
     for (int i = 0; i < kBannerCount; ++i) {
       const int px = panelX + 8 + i * (previewW + gap);
-      drawBanner(r, i, px, previewY, previewW, previewH);
+      drawBanner(r, i, localBannerPath, px, previewY, previewW, previewH);
       if (i == bannerIndex) {
         r.drawRect(px - 2, previewY - 2, previewW + 4, previewH + 4, true);
       } else {

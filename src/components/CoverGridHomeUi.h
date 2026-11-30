@@ -58,6 +58,9 @@ class CoverGridHomeUi final : public UiAppHost {
   void closeBannerMenu() { bannerMenuOpen = false; }
   void setBanner(int index);
   int bannerIndex() const { return bannerIndexValue; }
+  // v17: arbitrary SD-card path chosen with the banner image picker.
+  void setLocalBannerPath(const std::string& path);
+  const std::string& localBannerPath() const { return localBannerPathValue; }
   void setPage(int current, int total) {
     page = current;
     pages = total;
@@ -94,6 +97,7 @@ class CoverGridHomeUi final : public UiAppHost {
   int pending = -1;
   bool pendingLongPress = false;
   int bannerIndexValue = 0;
+  std::string localBannerPathValue;
   bool bannerMenuOpen = false;
   int progress = -1;
   uint64_t readingSeconds = 0;

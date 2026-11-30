@@ -12,8 +12,10 @@ class HalFile;
 
 class FileBrowserActivity final : public UiListActivity {
  public:
-  // Books = standard reader browser; PickFirmware = filter to .bin only and return path via ActivityResult.
-  enum class Mode { Books, PickFirmware };
+  // Books = standard reader browser; PickFirmware = filter to .bin only;
+  // PickBanner = filter to .bmp only. Both picker modes return the full path
+  // through ActivityResult and cancel back to the caller at the root.
+  enum class Mode { Books, PickFirmware, PickBanner };
 
  private:
   // File actions

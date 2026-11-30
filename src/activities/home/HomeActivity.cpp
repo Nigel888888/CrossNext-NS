@@ -35,6 +35,7 @@
 #include "RecentBooksStore.h"
 #include "activities/plugins/PluginCatalogActivity.h"  // anyPluginInstalled()
 #include "apps_local/home/CoverLoadingNotice.h"
+#include "components/NsHomeUi.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
@@ -469,6 +470,38 @@ void HomeActivity::freeCoverBuffer() {
   coverBufferStored = false;
 }
 
+// v17: let the user pick any BMP on the microSD card for the 4th wallpaper
+// slot. The returned full path is persisted by CoverGridHomeUi, so neither a
+// fixed folder nor a fixed file name is required any more.
+void HomeActivity::openLocalBannerPicker() {
+  auto picker = makeUniqueNoThrow<FileBrowserActivity>(renderer, mappedInput, "/",
+                                                       FileBrowserActivity::Mode::PickBanner);
+  if (!picker) {
+    LOG_ERR("HOME", "OOM: wallpaper picker");
+    return;
+  }
+  if (coverGridUi) coverGridUi->closeBannerMenu();
+  startActivityForResult(std::move(picker),
+                         [this](const ActivityResult& result) { onLocalBannerPickerResult(result); });
+}
+
+void HomeActivity::onLocalBannerPickerResult(const ActivityResult& result) {
+  if (!coverGridUi) return;
+  if (result.isCancelled) {
+    requestUpdate();
+    return;
+  }
+  const auto* path = std::get_if<FilePathResult>(&result.data);
+  if (!path || path->path.empty() || !FsHelpers::checkFileExtension(path->path, ".bmp")) {
+    LOG_ERR("HOME", "Wallpaper picker returned no usable BMP");
+    requestUpdate();
+    return;
+  }
+  coverGridUi->setLocalBannerPath(path->path);
+  coverGridUi->setBanner(nshome::kLocalBannerIndex);
+  requestUpdate();
+}
+
 void HomeActivity::loop() {
   if (entryPhase != EntryPhase::Ready) {
     if (entryPhase == EntryPhase::Preparing) activityManager.requestIdleWork(*this);
@@ -659,12 +692,16 @@ void HomeActivity::loop() {
         LOG_ERR("HOME", "OOM: reading statistics (calendar)");
       return;
     }
-    // v16: four wallpaper slots (3 built-ins + local BMP). Hit areas are
-    // registered from nshome::kBannerCount, so this loop must match it.
-    for (int i = 0; i < 4; ++i) {
+    // v17: three built-in wallpapers apply directly; the fourth opens the
+    // SD-card picker so the BMP can live in any folder under any name.
+    for (int i = 0; i < nshome::kBannerCount; ++i) {
       if (touched == CoverGridHomeUi::bannerChoice(i)) {
-        coverGridUi->setBanner(i);
-        requestUpdate();
+        if (i == nshome::kLocalBannerIndex) {
+          openLocalBannerPicker();
+        } else {
+          coverGridUi->setBanner(i);
+          requestUpdate();
+        }
         return;
       }
     }
