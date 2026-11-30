@@ -96,11 +96,29 @@ void QuotesActivity::onEnter() {
                    mappedInput.isPressed(MappedInputManager::Button::NavPrevious));
   toybox::ensureFonts(renderer);
   savedDateFormat = quotesui::savedDateFormat();
-  // v18: reset the per-scan dedup state so every visit re-evaluates the whole
-  // clippings file identically.
+  // v21: Quotes must re-index /My Clippings.txt on every entry. The previous
+  // build only scanned once per activity lifetime, so highlights saved while
+  // reading were invisible until a full app restart. Rebuild the index from
+  // scratch; stored favorite/hidden flags are keyed by clipping offset and are
+  // restored from /.crosspoint at the end of the scan.
+  source.close();
+  count = 0;
+  oldest = 0;
+  failed = false;
+  scanning = false;
+  visibleCount = bookCount = favoriteCount = total = bookTotal = bookFavorites = 0;
+  clearSelected();
   seenBodyCount = 0;
   scanTailLen = scanKeyLen = 0;
   scanTail[0] = scanKeyLine[0] = 0;
+  nextStart = 0;
+  scanOffset = 0;
+  scanHash = quotes::kHashStart;
+  scanAt = scanBytes = 0;
+  scanHeaderBytes = 0;
+  scanHeaderLines = 0;
+  scanLine = quotes::ClippingsLine{};
+  record[0] = 0;
   if (Storage.exists("/My Clippings.txt")) {
     scanning = Storage.openFileForRead("QUOTES", "/My Clippings.txt", source);
     failed = !scanning;
@@ -145,8 +163,9 @@ void QuotesActivity::setManageMode(bool enabled) {
   if (manageMode == enabled) return;
   manageMode = enabled;
   clearSelected();
-  interactionsReady = false;
-  requestUpdate();
+  // v21: rows cache `selected` from the activity state. Without refreshing
+  // them the checkbox paints the old value even after a successful tap.
+  refresh(false);
 }
 const char* QuotesActivity::quoteSourceSentence() const {
   // v19: normalise both clipping shapes to the same cache key. New entries
@@ -561,11 +580,13 @@ void QuotesActivity::route(int action, int value) {
       if (view != View::List || !manageMode || value < 0 || value >= visibleCount) return;
       const int slot = visible[value];
       selected[slot] = !selected[slot];
+      refresh(false);
       break;
     }
     case quotesui::SelectAll:
       if (view != View::List || !manageMode) return;
       for (int n = 0; n < visibleCount; ++n) selected[visible[n]] = true;
+      refresh(false);
       break;
     case quotesui::DeleteSelected: {
       if (view != View::List || !manageMode || !stateWritable) return;
@@ -803,13 +824,17 @@ void QuotesActivity::loop() {
       // original sentence for both modern and legacy AI-save clippings.
       if (scanHeaderLines >= 2) {
         if (c == '\n' || c == '\r') {
-          if (scanTailLen) {
+          // v21: the "==========" separator line arrives immediately before
+          // recordQuote(). It must never become the dedup key, otherwise every
+          // clipping hashes to the same value and only the first one survives.
+          const bool separatorLine = scanTailLen == 10 && std::memcmp(scanTail, "==========", 10) == 0;
+          if (scanTailLen && !separatorLine) {
             std::memcpy(scanKeyLine, scanTail, scanTailLen);
             scanKeyLen = scanTailLen;
             scanKeyLine[scanKeyLen] = 0;
-            scanTailLen = 0;
-            scanTail[0] = 0;
           }
+          scanTailLen = 0;
+          scanTail[0] = 0;
         } else if (scanTailLen < sizeof(scanTail) - 1) {
           scanTail[scanTailLen++] = char(c);
           scanTail[scanTailLen] = 0;

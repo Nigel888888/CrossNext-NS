@@ -20,6 +20,7 @@
 #include "HapticFeedback.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "apps_local/ui/PixelMenuTheme.h"
+#include "apps_local/ui/ToyboxFonts.h"
 #include "apps_local/words/DictionaryHtml.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -196,6 +197,10 @@ void DictionaryDefinitionActivity::onEnter() {
   }
   noticeAt = millis();
   noticeBrief = captureNotice.attempted;
+  // v21: this Activity bypasses the shelf/Toybox screens that normally bind
+  // the pixel UI fonts and their CJK fallback. Without this, AI answers with
+  // Chinese render as black tofu boxes on the result card.
+  toybox::ensureFonts(renderer);
   prepareDefinition();
   requestUpdate();
   // Sentence selected in the reader: kick off AI explain immediately instead
@@ -213,6 +218,10 @@ void DictionaryDefinitionActivity::prepareDefinition() {
   std::replace(definition.begin(), definition.end(), '\0', '\n');
   if (htmlDefinition) vocabulary::prepareDictionaryHtml(definition);
   definitionFontId = dictionaryFont(renderer, definition.c_str(), htmlDefinition);
+  // v21: route any missing CJK codepoint in the chosen body face to the
+  // built-in Chinese font. The global map covers standard reader faces, but an
+  // AI result card can select a different face via dictionaryFont().
+  renderer.setFallbackFont(definitionFontId, CJK_BUILTIN_FONT_ID);
   if (definitionFontId != SETTINGS.getReaderFontId()) LOG_INF("DICT", "Using Noto Serif for missing dictionary glyphs");
   const char* plainTextReason = nullptr;
   if (!htmlDefinition) {
@@ -757,14 +766,13 @@ void DictionaryDefinitionActivity::navigateDefinition() {
 // ---------------------------------------------------------------------------
 
 int DictionaryDefinitionActivity::bodyFontId() const {
-  // AI answers carry Chinese text. CrossNext only registers the Noto Serif
-  // family in getFontMap() at startup (see SdCardFontSystem::loadReaderDefaults);
-  // NOTOSANS_* IDs are NOT registered here, so using one paints a blank page.
-  // dictionaryFont() checks the actual font map and falls back to a registered
-  // Noto Serif face that carries CJK glyphs. Re-run it against the AI answer so
-  // the result card picks a face that is really loaded.
-  if (aiResultCard) return dictionaryFont(renderer, definition.c_str(), false);
-  return definitionFontId;
+  // AI answers carry Chinese text. dictionaryFont() can select the dynamic SD
+  // reader font, whose ID has no registered CJK fallback, so Chinese glyphs
+  // become black boxes. Register the built-in CJK face on whichever ID this
+  // card actually draws with; setFallbackFont() is idempotent.
+  const int fontId = aiResultCard ? dictionaryFont(renderer, definition.c_str(), false) : definitionFontId;
+  renderer.setFallbackFont(fontId, CJK_BUILTIN_FONT_ID);
+  return fontId;
 }
 
 void DictionaryDefinitionActivity::ensureAiSession() {
@@ -871,16 +879,18 @@ void DictionaryDefinitionActivity::saveAsQuote() {
   // no longer pile up duplicate entries.
   if (ClippingsManager::hasClippingEndingWith(body)) {
     savedAsQuote = true;
-    noticeAt = millis();
-    noticeBrief = true;
+    // v21: the AI result card has no captureNotice, so noticeBrief alone never
+    // paints a popup. Use the AI message channel for visible confirmation.
+    aiMessage = tr(STR_CLIPPING_SAVED);
+    aiMessageUntil = millis() + AI_MESSAGE_MS;
     requestUpdate();
     return;
   }
   const bool ok = ClippingsManager::saveClipping(headword, "", "", 0, body);
   if (ok) {
     savedAsQuote = true;
-    noticeAt = millis();
-    noticeBrief = true;
+    aiMessage = tr(STR_CLIPPING_SAVED);
+    aiMessageUntil = millis() + AI_MESSAGE_MS;
   } else {
     aiMessage = tr(STR_WORDS_NOT_SAVED);
     aiMessageUntil = millis() + AI_MESSAGE_MS;

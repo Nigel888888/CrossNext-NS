@@ -243,10 +243,21 @@ void ActivityManager::loop() {
       return;
     }
     if (!currentActivity->isHomeActivity() && mappedInput.wasHomeGesture()) {
-      if (mappedInput.homeButtonAction() != HomeButtonAction::Home && currentActivity->handleHomeGesture()) {
+      // v21: Home / right-swipe must step back one level, never jump straight
+      // to Home. Give the page its own handler first (reader menus, panels,
+      // clipped selection), then route shelf apps through leave() so they
+      // return to the Apps folder they came from.
+      if (currentActivity->handleHomeGesture()) return;
+      if (shelf::isOpenActivity(currentActivityName())) {
+        shelf::leave(renderer, mappedInput);
         return;
       }
-      goHome();
+      if (!stackActivities.empty()) {
+        popActivity();
+        return;
+      }
+      // Top-level screens have no parent: swallow the gesture instead of
+      // silently replacing the page with Home.
       return;
     }
 

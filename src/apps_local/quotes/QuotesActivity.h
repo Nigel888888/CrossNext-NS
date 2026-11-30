@@ -86,9 +86,9 @@ class QuotesActivity final : public Activity {
   uint64_t seenBodies[kDedupWindow]{};
   int seenBodyCount = 0;
   // Rolling last-line buffer for the current clipping body; `scanKeyLine`
-  // retains the previous line once a newline is seen (the separator owns the
-  // final newline), so recordQuote() always keys on the sentence, not on
-  // "==========" or the timestamped header.
+  // retains the previous non-separator line once a newline is seen, so
+  // recordQuote() always keys on the sentence, never on "==========" or the
+  // timestamped header.
   char scanTail[1024]{};
   uint16_t scanTailLen = 0;
   char scanKeyLine[1024]{};

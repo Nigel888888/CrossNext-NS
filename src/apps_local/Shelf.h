@@ -185,6 +185,11 @@ void autostartFromEnv(GfxRenderer& renderer, MappedInputManager& mappedInput);
 // store it could not leave.
 void leave(GfxRenderer& renderer, MappedInputManager& mappedInput);
 
+// v21: true when the named activity is the last shelf item we launched.
+// ActivityManager uses this to send the Home gesture through leave() so an
+// app opened from Apps returns there instead of jumping straight to Home.
+bool isOpenActivity(const char* activityName);
+
 // Which shelf row Home should select on entry, or -1 if the shelf was not the
 // last thing open. Home restores its own selection by matching the departing
 // activity's name against its HomeMenuItem list, which has no idea our rows

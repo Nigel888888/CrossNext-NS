@@ -155,8 +155,9 @@ void FileBrowserActivity::loadFiles(HalFile* directory) {
           files.emplace_back(filename);
         }
       } else if (mode == Mode::PickBanner) {
-        // v17: wallpaper picker — any .bmp in any folder on the card.
-        if (FsHelpers::checkFileExtension(filename, ".bmp")) {
+        // v21: wallpaper picker — any common image in any folder. PNG/JPEG are
+        // converted to a 1-bit BMP cache by HomeActivity before being used.
+        if (FsHelpers::hasImageExtension(filename)) {
           files.emplace_back(filename);
         }
       } else if (FsHelpers::hasReflowableBookExtension(filename) || FsHelpers::hasXtcExtension(filename) ||

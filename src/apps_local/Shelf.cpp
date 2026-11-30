@@ -18,7 +18,6 @@
 #include "ShelfHidden.h"
 #include "ShelfOrder.h"
 #include "ShelfState.h"
-#include "agenda/AgendaActivity.h"
 #include "calculator/CalculatorActivity.h"
 #include "flashcards/FlashcardsActivity.h"
 #include "focus/FocusActivity.h"
@@ -62,7 +61,6 @@ constexpr shelf::Item kApps[] = {
     {"POMODORO", &appicons_v18::Pomodoro40, &PomodoroActivity::create},
     {"WALLPAPERS", &appicons_v18::Wallpapers40, &WallpapersActivity::create},
     {"QUOTES", &appicons_v18::Quotes40, &QuotesActivity::create},
-    {"AGENDA", &appicons_v18::Agenda40, &AgendaActivity::create},
     {"FLASHCARDS", &appicons_v18::Flashcards40, &FlashcardsActivity::create},
     {"WORDS", &appicons_v18::Words40, &WordsActivity::create},
     {"CALENDAR", &appicons_v18::Calendar40, &ToolsActivity::calendar},
@@ -630,6 +628,10 @@ void leave(GfxRenderer& renderer, MappedInputManager& mappedInput) {
     return;
   }
   activityManager.goHome();
+}
+
+bool isOpenActivity(const char* activityName) {
+  return activityName && *activityName && openActivityName == activityName;
 }
 
 int lastFolderOnHome() {

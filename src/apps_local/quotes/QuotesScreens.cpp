@@ -37,10 +37,17 @@ void orderControl(toybox::Screen& s, fui::Rect band, const char* label) {
   dashboard::hit(s, band, Sort);
 }
 
-// v20: compact checkbox used by the Quotes list manage mode. Filled = selected.
+// v21: compact checkbox used by the Quotes list manage mode. A selected row
+// gets a solid box plus a white tick, so it is unmistakable on e-paper.
 void selectionBox(toybox::Screen& s, fui::Rect row, bool selected) {
   const auto box = makeRect(row.x + 12, row.y + std::max(0, (row.height - 24) / 2), 24, 24);
-  if (selected) s.target().fill(box, dashboard::ink);
+  if (selected) {
+    s.target().fill(box, dashboard::ink);
+    s.target().line({int16_t(box.x + 5), int16_t(box.y + 12)}, {int16_t(box.x + 10), int16_t(box.y + 17)}, 2,
+                    dashboard::paper);
+    s.target().line({int16_t(box.x + 10), int16_t(box.y + 17)}, {int16_t(box.x + 19), int16_t(box.y + 6)}, 2,
+                    dashboard::paper);
+  }
   dashboard::frame(s, box);
 }
 

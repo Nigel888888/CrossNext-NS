@@ -8,10 +8,12 @@
 #include <HalDisplay.h>
 #include <HalStorage.h>
 #include <I18n.h>
+#include <JpegToBmpConverter.h>
 #include <LibraryBuilder.h>
 #include <LibraryIndexFile.h>
 #include <Memory.h>
 #include <PaintClock.h>
+#include <PngToBmpConverter.h>
 #include <Utf8.h>
 #include <Xtc.h>
 
@@ -492,12 +494,45 @@ void HomeActivity::onLocalBannerPickerResult(const ActivityResult& result) {
     return;
   }
   const auto* path = std::get_if<FilePathResult>(&result.data);
-  if (!path || path->path.empty() || !FsHelpers::checkFileExtension(path->path, ".bmp")) {
-    LOG_ERR("HOME", "Wallpaper picker returned no usable BMP");
+  if (!path || path->path.empty() || !FsHelpers::hasImageExtension(path->path)) {
+    LOG_ERR("HOME", "Wallpaper picker returned no usable image");
     requestUpdate();
     return;
   }
-  coverGridUi->setLocalBannerPath(path->path);
+  // v21: accept PNG / JPEG / any BMP bit depth. PNG/JPEG are converted to a
+  // cache BMP once; BMP is used directly and decoded by drawLocalBannerPixels.
+  std::string chosen = path->path;
+  if (!FsHelpers::hasBmpExtension(chosen)) {
+    if (!Storage.ensureDirectoryExists("/.crosspoint/home-banner")) {
+      LOG_ERR("HOME", "Could not create wallpaper cache dir");
+      requestUpdate();
+      return;
+    }
+    const std::string out = "/.crosspoint/home-banner/converted.bmp";
+    const std::string part = out + ".part";
+    HalFile input, output;
+    if (!Storage.openFileForRead("HOME", chosen, input) || !Storage.openFileForWrite("HOME", part, output)) {
+      LOG_ERR("HOME", "Could not open wallpaper for conversion");
+      requestUpdate();
+      return;
+    }
+    bool converted = false;
+    if (FsHelpers::hasPngExtension(chosen))
+      converted = PngToBmpConverter::pngFileTo1BitBmpStreamFitWithin(input, output, 456, 150);
+    else
+      converted = JpegToBmpConverter::jpegFileTo1BitBmpStreamFitWithin(input, output, 456, 150);
+    output.flush();
+    output.close();
+    input.close();
+    if (!converted || !Storage.exists(part.c_str()) || !Storage.replaceFile(part.c_str(), out.c_str())) {
+      Storage.remove(part.c_str());
+      LOG_ERR("HOME", "Could not convert wallpaper image");
+      requestUpdate();
+      return;
+    }
+    chosen = out;
+  }
+  coverGridUi->setLocalBannerPath(chosen);
   coverGridUi->setBanner(nshome::kLocalBannerIndex);
   requestUpdate();
 }

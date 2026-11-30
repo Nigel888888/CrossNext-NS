@@ -68,7 +68,8 @@ inline constexpr int kBannerCount = int(sizeof(kBanners) / sizeof(kBanners[0]));
 inline constexpr int kLocalBannerIndex = kBannerCount - 1;
 // v17: the local wallpaper path is chosen with the SD-card file picker and
 // stored by CoverGridHomeUi, so there is no fixed folder or file name.
-//   format : 1-bit (monochrome) Windows BMP, row order either way
+//   format : any Windows BMP bit depth (1/2/4/8/24/32); PNG/JPEG are converted
+//            to a 1-bit BMP cache when selected in the picker
 //   pixels : 456 x 150 recommended (any size is letterboxed to fit)
 
 inline const BannerSpec& bannerAt(int index) {
@@ -103,48 +104,45 @@ inline void drawBannerPixels(GfxRenderer& r, const uint8_t bits[], int srcW, int
   }
 }
 
-// v17: user-picked BMP. Drawn pixel-by-pixel like the built-ins so the
-// portrait orientation transform is applied to every bit. A missing/invalid
-// file shows a crossed box instead of a silently blank slot.
+// v21: user-picked local wallpaper. The old build only accepted 1-bit BMP and
+// silently showed a crossed box for every 24/32-bit BMP, PNG-derived BMP, etc.
+// Decode any BMP bit depth through Bitmap::readRowGray() and threshold to the
+// panel's 1-bit ink. Rows are read on demand, so a large source needs only one
+// raw row plus one grayscale row of RAM. A missing/invalid file still shows a
+// crossed box instead of a silently blank slot.
 inline void drawLocalBannerPixels(GfxRenderer& r, const char* path, int boxX, int boxY, int boxW, int boxH) {
   bool drawn = false;
   if (Storage.ready() && path && path[0] && boxW > 0 && boxH > 0) {
     HalFile file;
     if (Storage.openFileForRead("NSHOME", path, file)) {
       Bitmap bitmap(file, false);
-      if (bitmap.parseHeaders() == BmpReaderError::Ok && bitmap.is1Bit()) {
+      if (bitmap.parseHeaders() == BmpReaderError::Ok) {
         const int srcW = bitmap.getWidth(), srcH = bitmap.getHeight();
         const int rowBytes = bitmap.getRowBytes();
-        // Bound the decode buffer: a huge arbitrary BMP must degrade to the
-        // crossed-box placeholder instead of aborting under -fno-exceptions.
-        const int64_t totalBytes = int64_t(rowBytes) * int64_t(srcH);
-        if (srcW > 0 && srcH > 0 && rowBytes > 0 && rowBytes <= 1024 && totalBytes > 0 &&
-            totalBytes <= 512 * 1024 && bitmap.rewindToData() == BmpReaderError::Ok) {
-          std::vector<uint8_t> rows(size_t(rowBytes) * size_t(srcH));
+        // Bound the scratch buffers; absurd dimensions degrade to the crossed
+        // box instead of aborting under -fno-exceptions.
+        if (srcW > 0 && srcH > 0 && srcW <= 4096 && srcH <= 4096 && rowBytes > 0 && rowBytes <= 16384) {
+          const float scale = std::min(float(boxW) / float(srcW), float(boxH) / float(srcH));
+          const int drawW = std::max(1, int(srcW * scale));
+          const int drawH = std::max(1, int(srcH * scale));
+          const int drawX = boxX + (boxW - drawW) / 2;
+          const int drawY = boxY + (boxH - drawH) / 2;
+          std::vector<uint8_t> gray(size_t(srcW));
+          std::vector<uint8_t> scratch(size_t(rowBytes));
           bool ok = true;
-          for (int sy = 0; sy < srcH; ++sy) {
-            if (bitmap.readNext1BitRow(rows.data() + size_t(sy) * rowBytes) != BmpReaderError::Ok) {
+          for (int dy = 0; dy < drawH; ++dy) {
+            const int sy = std::min(srcH - 1, dy * srcH / drawH);
+            if (bitmap.readRowGray(sy, gray.data(), scratch.data()) != BmpReaderError::Ok) {
               ok = false;
               break;
             }
-          }
-          if (ok) {
-            const float scale = std::min(float(boxW) / float(srcW), float(boxH) / float(srcH));
-            const int drawW = std::max(1, int(srcW * scale));
-            const int drawH = std::max(1, int(srcH * scale));
-            const int drawX = boxX + (boxW - drawW) / 2;
-            const int drawY = boxY + (boxH - drawH) / 2;
-            for (int dy = 0; dy < drawH; ++dy) {
-              const int sy = std::min(srcH - 1, dy * srcH / drawH);
-              const uint8_t* row = rows.data() + size_t(sy) * rowBytes;
-              for (int dx = 0; dx < drawW; ++dx) {
-                const int sx = std::min(srcW - 1, dx * srcW / drawW);
-                const bool white = (row[sx >> 3] >> (7 - (sx & 7))) & 1u;
-                r.drawPixel(drawX + dx, drawY + dy, !white);
-              }
+            for (int dx = 0; dx < drawW; ++dx) {
+              const int sx = std::min(srcW - 1, dx * srcW / drawW);
+              const bool white = gray[sx] >= 128;
+              r.drawPixel(drawX + dx, drawY + dy, !white);
             }
-            drawn = true;
           }
+          drawn = ok;
         }
       }
     }
@@ -189,10 +187,11 @@ inline void drawProgress(GfxRenderer& r, const int x, const int y, const int wid
   if (pct >= 0 && width > 2) r.fillRect(x + 1, y + 1, std::max(1, (width - 2) * pct / 100), height - 2, true);
 }
 
-// 1-bit approximation of a light gray hairline: one black pixel then two
-// white pixels. Used under each Recent Books progress bar as a row divider.
+// v21: light dotted rule used only *between* Recent Books rows. A 2px-tall
+// dot every 4px reads slightly heavier than the old 1px hairline while still
+// looking thinner than the solid 1px calendar/section rules.
 inline void drawSoftRule(GfxRenderer& r, const int x, const int y, const int width) {
-  for (int i = 0; i < width; i += 3) r.fillRect(x + i, y, std::min(1, width - i), 1, true);
+  for (int i = 0; i < width; i += 4) r.fillRect(x + i, y, std::min(1, width - i), 2, true);
 }
 
 // Paint the whole three-band panel into [x, y, x+w, y+h].
@@ -364,10 +363,14 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
     const int pct = loadBookProgress(b.path);
     const int barY = ry + titleBarGap;
     drawProgress(r, rightX, barY, rightW, pct, listBarH);
-    // v20: soft row separator, exactly as wide as this row's progress bar.
-    // User asked for a visibly larger gap under the bar; +7 leaves the next
-    // row's title untouched even at the tightest 24px pitch.
-    drawSoftRule(r, rightX, barY + listBarH + 7, rightW);
+    // v21: one soft rule centred in the gap between this row's progress bar
+    // and the next row's title. The last book intentionally has no divider.
+    if (i + 1 < rows) {
+      const int nextRy = (i + 1 == 4) ? lastTitleY : firstTitleY + (i + 1) * rowH2;
+      const int barBottom = barY + listBarH;
+      const int ruleY = (barBottom + nextRy) / 2 - 1;
+      drawSoftRule(r, rightX, ruleY, rightW);
+    }
   }
 
   // ---- Long-press wallpaper picker ----
