@@ -8,6 +8,7 @@
 #include <WiFi.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -48,6 +49,17 @@ constexpr const char* UI_STATE_PATH = "/.crosspoint/agenda/ui-state.txt";
 // entry still added noticeable latency. Keep it for the firmware lifetime.
 std::vector<AgendaStore::Event> gEventsCache;
 bool gEventsCached = false;
+// v20b: config/state live in memory for the firmware lifetime. Re-reading two
+// small SD files on every entry was a visible part of "Agenda opens slowly".
+bool gAgendaStateLoaded = false;
+bool gAgendaConfigLoaded = false;
+
+std::string trimCopy(const std::string& in) {
+  size_t b = 0, e = in.size();
+  while (b < e && std::isspace(static_cast<unsigned char>(in[b]))) ++b;
+  while (e > b && std::isspace(static_cast<unsigned char>(in[e - 1]))) --e;
+  return in.substr(b, e - b);
+}
 
 bool hit(const Rect& r, int x, int y) {
   return r.width > 0 && r.height > 0 && x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
@@ -71,8 +83,10 @@ std::unique_ptr<Activity> AgendaActivity::create(GfxRenderer& r, MappedInputMana
 }
 
 void AgendaActivity::loadConfig() {
+  if (gAgendaConfigLoaded) return;
   subscriptionUrl.clear();
   hasSubscription = AgendaStore::loadUrl(subscriptionUrl);
+  gAgendaConfigLoaded = true;
 }
 
 void AgendaActivity::rememberCursor() {
@@ -92,11 +106,16 @@ void AgendaActivity::saveState() {
                 static_cast<int>(persisted), todaySelected, todayScroll, weekSelected, weekScroll, allSelected,
                 allScroll);
   Storage.writeFile(UI_STATE_PATH, String(buf));
+  gAgendaStateLoaded = true;  // in-memory fields now match what is on the card
 }
 
 void AgendaActivity::loadState() {
+  if (gAgendaStateLoaded) return;
   std::string text;
-  if (!Storage.readFileToString("AGENDA", UI_STATE_PATH, 1024, text)) return;
+  if (!Storage.readFileToString("AGENDA", UI_STATE_PATH, 1024, text)) {
+    gAgendaStateLoaded = true;
+    return;
+  }
   const auto readInt = [&text](const char* key, const int fallback) {
     const char* p = std::strstr(text.c_str(), key);
     return p ? std::atoi(p + std::strlen(key)) : fallback;
@@ -109,6 +128,7 @@ void AgendaActivity::loadState() {
   weekScroll = std::max(0, readInt("weekScroll=", 0));
   allSelected = std::max(0, readInt("all=", 0));
   allScroll = std::max(0, readInt("allScroll=", 0));
+  gAgendaStateLoaded = true;
 }
 
 void AgendaActivity::onEnter() {
@@ -213,15 +233,28 @@ void AgendaActivity::beginFetch() {
 }
 
 void AgendaActivity::setSubscription() {
+  // The URL is committed with the on-screen OK key. Back stays a plain cancel
+  // so a second Back press cannot be mistaken for "leave Agenda".
+  suppressBackRelease = true;
+  suppressBackAt = millis();
   startActivityForResultWith<KeyboardEntryActivity>(
       [this](const ActivityResult& result) {
         if (result.isCancelled) return;
         const auto* entry = std::get_if<KeyboardResult>(&result.data);
-        if (!entry || entry->text.empty()) return;
-        // Accept only http(s) ICS endpoints. The value is stored solely in a
-        // local SD-card config file; never logged, never sent anywhere else.
-        const std::string url = entry->text;
-        if (url.compare(0, 7, "http://") != 0 && url.compare(0, 8, "https://") != 0) {
+        if (!entry) return;
+        std::string url = trimCopy(entry->text);
+        if (url.empty()) {
+          showMessage(tr(STR_AGENDA_URL_INVALID));
+          return;
+        }
+        // Accept http(s) ICS endpoints, adding https:// only when the user did
+        // not type a scheme. Never log or serialise the value outside the SD
+        // config file; the duplicate-scheme check avoids https://https://...
+        if (url.compare(0, 7, "http://") != 0 && url.compare(0, 8, "https://") != 0) url = "https://" + url;
+        const size_t schemeEnd = url.find("://");
+        if (schemeEnd == std::string::npos || schemeEnd + 3 >= url.size() ||
+            url.compare(schemeEnd + 3, 7, "https://") == 0 || url.compare(schemeEnd + 3, 6, "http://") == 0 ||
+            url.find('.', schemeEnd + 3) == std::string::npos) {
           showMessage(tr(STR_AGENDA_URL_INVALID));
           return;
         }
@@ -231,10 +264,14 @@ void AgendaActivity::setSubscription() {
         }
         subscriptionUrl = url;
         hasSubscription = true;
+        gAgendaConfigLoaded = true;  // in-memory config now matches the card
         showMessage(tr(STR_AGENDA_URL_SAVED));
+        // Prove the subscription works immediately instead of returning to a
+        // passive list; this also makes success obvious to the user.
+        refresh();
       },
-      tr(STR_AGENDA_URL_PROMPT), std::string("https://"), AgendaStore::MAX_URL_LENGTH, InputType::Url,
-      /*backKeyConfirms=*/true);
+      tr(STR_AGENDA_URL_PROMPT), std::string(), AgendaStore::MAX_URL_LENGTH, InputType::Url,
+      /*backKeyConfirms=*/false);
 }
 
 void AgendaActivity::openDetail(int index) {
@@ -291,6 +328,14 @@ void AgendaActivity::openDetail(int index) {
 }
 
 void AgendaActivity::loop() {
+  // v20b: a Back press that closed the URL keyboard must not also close Agenda.
+  if (suppressBackRelease) {
+    if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+      suppressBackRelease = false;
+      return;
+    }
+    if (millis() - suppressBackAt > 700) suppressBackRelease = false;
+  }
   if (!message.empty() && static_cast<long>(millis() - messageUntil) >= 0) {
     message.clear();
     requestUpdate();

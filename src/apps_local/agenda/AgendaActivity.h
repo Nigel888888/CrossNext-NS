@@ -86,6 +86,8 @@ class AgendaActivity final : public Activity {
   int armedIndex = -1;
 
   bool hasSubscription = false;
+  bool suppressBackRelease = false;  // v20b: ignore the Back that committed the URL
+  unsigned long suppressBackAt = 0;
   std::string subscriptionUrl;  // in-memory only, never logged or serialized to source
   uint32_t todayOrdinal = 0;
 
