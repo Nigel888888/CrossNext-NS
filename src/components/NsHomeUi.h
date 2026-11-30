@@ -127,8 +127,13 @@ inline void drawLocalBannerPixels(GfxRenderer& r, const char* path, int boxX, in
           const int drawH = std::max(1, int(srcH * scale));
           const int drawX = boxX + (boxW - drawW) / 2;
           const int drawY = boxY + (boxH - drawH) / 2;
-          std::vector<uint8_t> gray(size_t(srcW));
-          std::vector<uint8_t> scratch(size_t(rowBytes));
+          // Note: build these from named size_t locals. Writing
+          // `vector<uint8_t> gray(size_t(srcW))` is parsed as a function
+          // declaration (most vexing parse) and breaks .data()/.operator[].
+          const size_t grayCount = static_cast<size_t>(srcW);
+          const size_t scratchCount = static_cast<size_t>(rowBytes);
+          std::vector<uint8_t> gray(grayCount);
+          std::vector<uint8_t> scratch(scratchCount);
           bool ok = true;
           for (int dy = 0; dy < drawH; ++dy) {
             const int sy = std::min(srcH - 1, dy * srcH / drawH);
