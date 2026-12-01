@@ -64,7 +64,9 @@ WeatherLayout layoutFor(const GfxRenderer& renderer) {
   const int gap = std::max(12, metrics.verticalSpacing);
   const Rect header{left, top, width, metrics.headerHeight};
 
-  const int buttonHeight = std::max(48, metrics.keyboardKeyHeight);
+  // v28: shrink the two footer buttons to free vertical room for the 10-day
+  // forecast block above (which used to overlap them).
+  const int buttonHeight = std::max(36, metrics.keyboardKeyHeight - 20);
   const int buttonGap = std::max(8, metrics.keyboardKeySpacing);
   const int buttonWidth = std::max(1, (width - buttonGap) / 2);
   const int buttonsTop = std::max(header.y + header.height + gap, bottom - buttonHeight);
@@ -722,7 +724,7 @@ void WeatherActivity::render(RenderLock&&) {
 
   renderer.drawText(bigFont, card.x + pad, y, tr(STR_WEATHER_TODAY), true, EpdFontFamily::BOLD);
   y += bigLine + lineGap;
-  y += lineGap + 2;
+  // v28: tightened inter-block spacing so the ten-day table fits above the buttons.
 
   if (cache_.valid && cache_.city == location_.name) {
     // Today: condition + high/low on the left, a large weather icon on right.
@@ -739,7 +741,7 @@ void WeatherActivity::render(RenderLock&&) {
     }
     y += std::max(iconSize, 2 * bigLine + 8 + smallLine) + lineGap;
     divider(y);
-    y += lineGap + 2;
+    y += lineGap;
 
     // Four metric cells: chance of rain, feels-like, UV level and advice.
     const int colW = innerW / 4;
@@ -794,33 +796,29 @@ void WeatherActivity::render(RenderLock&&) {
     }
     y += smallLine + 4 + iconBox + 4 + 2 * bigLine + lineGap;
     divider(y);
-    y += lineGap + 2;
+    y += lineGap;
 
-    // Multi-day strip: weekday / line-art icon / condition / high-low.
-    renderer.drawText(bigFont, card.x + pad, y, tr(STR_WEATHER_FORECAST), true, EpdFontFamily::BOLD);
-    y += bigLine + lineGap;
-    divider(y);
-    y += lineGap + 2;
+    // v28: the "Forecast" section heading is removed. The ten-day table now
+    // starts directly below the metrics divider, shifting the whole block up
+    // so its second row no longer overlaps the footer buttons.
 
     // Ten days in two rows of five: weekday / icon / high-low / condition.
-    // A generous row gap keeps the two forecast rows visually separated.
     constexpr int kCols = 5;
     const int dayW = innerW / kCols;
-    const int dayIcon = 36;
+    const int dayIcon = 32;
     const int conditionLine = renderer.getLineHeight(smallFont);
-    // Roomier separation between the two five-day rows, plus a closing rule
-    // below the last row so the future-weather block reads as complete.
-    const int rowGap = std::max(40, smallLine);
+    // v28: keep a clear gap between the two five-day rows, but tighter than
+    // before so both rows fit inside the card above the footer buttons.
+    const int rowGap = std::max(28, smallLine + 4);
     const int rowStep = bigLine + 4 + dayIcon + 4 + smallLine + 2 + conditionLine + rowGap;
+    const int lastContentHeight = bigLine + 4 + dayIcon + 4 + smallLine + 2 + conditionLine;
     int todayWday = weekdayFromIso(cache_.days[0].date);
     if (todayWday < 0) {
       const time_t now = time(nullptr);
       const struct tm* local = localtime(&now);
       todayWday = local ? local->tm_wday : 0;
     }
-    int forecastDays = 0;
     for (int i = 0; i < kForecastDays && cache_.days[i].date[0]; ++i) {
-      forecastDays = i + 1;
       const int row = i / kCols;
       const int col = i % kCols;
       const int left = card.x + pad + col * dayW;
@@ -837,16 +835,11 @@ void WeatherActivity::render(RenderLock&&) {
       // Condition (e.g. 小雨 / 晴 / 阴) on its own line below the temperature.
       drawCenteredFitted(renderer, smallFont, center, tempY + smallLine + 2, dayW - 2,
                          weatherDescription(cache_.days[i].code));
-      if (col > 0) renderer.fillRect(left, rowY, 1, rowStep - rowGap / 2, true);
+      if (col > 0) renderer.fillRect(left, rowY, 1, lastContentHeight, true);
     }
-    // Closing rule below the last forecast row.
-    if (forecastDays > 0) {
-      const int forecastRows = (forecastDays + kCols - 1) / kCols;
-      const int lastContentH = bigLine + 4 + dayIcon + 4 + smallLine + 2 + conditionLine;
-      // Column separators end at lastContentH + rowGap/2 below each row's top;
-      // place the closing rule below them so it never crosses a vertical line.
-      divider(y + (forecastRows - 1) * rowStep + lastContentH + rowGap / 2 + lineGap);
-    }
+    // v28: no closing rule below the last row -- it used to be pushed into the
+    // footer buttons. Column separators stop at the content height so they
+    // never intrude into the inter-row gap.
   } else {
     const char* noData = tr(STR_WEATHER_NO_DATA);
     const int textWidth = renderer.getTextWidth(bigFont, noData);
