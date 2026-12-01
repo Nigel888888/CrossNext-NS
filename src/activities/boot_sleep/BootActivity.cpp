@@ -16,9 +16,11 @@ void BootActivity::onEnter() {
   const auto pageHeight = renderer.getScreenHeight();
 
   renderer.clearScreen();
-  // NSReaderOS boot wallpaper: 800x480 1-bit image, center-fit to the panel.
-  // The image already carries the "NSReader" wordmark and covers the full
-  // screen, so no separate logo/branding text is drawn on top.
+  // NSReaderOS v25 boot wallpaper: portrait artwork, pre-rotated into the
+  // native 800x480 framebuffer so it appears upright when the device is held
+  // in portrait (the same portrait mapping saveFrameBufferAsPBM uses:
+  // S[Uy][Ux] = fb[479-Ux][Uy]). The bitmap carries the "NSReader" wordmark
+  // and the reading child and fills the screen, so no extra text is drawn.
   renderer.drawImage(BootWallpaper800x480, 0, 0,
                      std::min<int>(BootWallpaper800x480_WIDTH, pageWidth),
                      std::min<int>(BootWallpaper800x480_HEIGHT, pageHeight));
