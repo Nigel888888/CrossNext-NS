@@ -33,6 +33,7 @@
 #include "toybattle/ToyBattleActivity.h"
 #include "ui/AppIconsV18.h"
 #include "ui/AppMenuIcons.h"
+#include "weather/WeatherActivity.h"
 #include "ui/HomeIcons.h"
 #include "ui/NavigationIcons.h"
 #include "wallpapers/WallpapersActivity.h"
@@ -68,6 +69,8 @@ constexpr shelf::Item kApps[] = {
     {"COUNTER", &appicons_v18::Counter40, &ToolsActivity::counter},
     {"FOCUS", &appicons_v18::Focus40, &FocusActivity::create},
     {"CALCULATOR", &appicons_v18::Calculator40, &CalculatorActivity::create},
+    // v26: NSReaderOS-style weather app (Open-Meteo, 10-day forecast, city switch).
+    {"WEATHER", &appicons_v18::Weather40, &WeatherActivity::create},
     // v12: Plugins restored inside Apps (was only reachable from Settings/Home).
     {"PLUGINS", &appicons_v18::Plugins40,
      [](GfxRenderer& r, MappedInputManager& i) -> std::unique_ptr<Activity> {
@@ -417,6 +420,7 @@ const char* label(const char* stableTitle) {
   if (std::strcmp(stableTitle, "HABITS") == 0) return tr(STR_UI_HABITS_630758);
   if (std::strcmp(stableTitle, "BROWSE FILES") == 0) return tr(STR_BROWSE_FILES);
   if (std::strcmp(stableTitle, "FILE TRANSFER") == 0) return tr(STR_FILE_TRANSFER);
+  if (std::strcmp(stableTitle, "WEATHER") == 0) return tr(STR_WEATHER_TITLE);
   if (std::strcmp(stableTitle, "Games") == 0) return tr(STR_SHORT_GAMES);
   if (std::strcmp(stableTitle, "Apps") == 0) return tr(STR_HOME_APPS);
   return stableTitle;
