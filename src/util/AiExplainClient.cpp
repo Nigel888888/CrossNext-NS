@@ -46,25 +46,26 @@ AiExplainClient::Result postPrompt(const std::string& userText, freeink::SecureH
   JsonDocument req;
   req["model"] = cfg.model.c_str();
   req["stream"] = false;
-  // Three labelled sections (paraphrase / translation / language points) can
-  // run longer than the old one-liner; 700 leaves room for the last section
-  // without inflating the token bill much.
-  req["max_tokens"] = 700;
+  // v29: two labelled sections (paraphrase / language points) after dropping
+  // the translation section. 560 leaves room for the language-points notes
+  // without inflating the token bill.
+  req["max_tokens"] = 560;
   JsonArray msgs = req["messages"].to<JsonArray>();
   {
     JsonObject sys = msgs.add<JsonObject>();
     sys["role"] = "system";
     // One shared answer shape for both entry points (word lookup and whole
     // sentence). Plain text with literal labels so the renderer shows it as-is.
+    // v29: translation removed; only Paraphrase and Language points remain.
     sys["content"] =
-        "You are a concise English reading assistant. Always answer in exactly three sections, "
+        "You are a concise English reading assistant. Always answer in exactly two sections, "
         "in this order, each beginning on its own line with the label shown, followed by a colon:\n"
         "Paraphrase: <restate the sentence's meaning in simple, clear English, in context>\n"
-        "Translation: <give an accurate Chinese translation that fits the context; this line MUST be in Chinese, never English>\n"
         "Language points: <briefly explain only the genuinely difficult items in the sentence - "
         "tricky phrases, fixed collocations, slang, idioms or proverbs. If there are none, say none. "
         "Do not explain ordinary words or grammar>\n"
-        "Keep each section brief. Use plain text only, no markdown, no extra headings.";
+        "Keep each section brief. Use plain text only, no markdown, no extra headings. Do not include "
+        "a translation section.";
   }
   {
     JsonObject usr = msgs.add<JsonObject>();
@@ -109,7 +110,7 @@ AiExplainClient::Result postPrompt(const std::string& userText, freeink::SecureH
 AiExplainClient::Result AiExplainClient::explain(const std::string& headword, const std::string& sentence,
                                                  freeink::SecureHttpClient* session,
                                                  const std::function<bool()>& shouldAbort) {
-  // "word + sentence" context: the three-section answer is about this sentence,
+  // "word + sentence" context: the two-section answer is about this sentence,
   // with the highlighted word called out so language points can touch it.
   std::string userText;
   if (!sentence.empty()) {
@@ -122,7 +123,7 @@ AiExplainClient::Result AiExplainClient::explain(const std::string& headword, co
     userText = buf;
   } else {
     char buf[512];
-    std::snprintf(buf, sizeof(buf), "Explain the word/phrase \"%s\" using the three sections.", headword.c_str());
+    std::snprintf(buf, sizeof(buf), "Explain the word/phrase \"%s\" using the two sections.", headword.c_str());
     userText = buf;
   }
   return postPrompt(userText, session, shouldAbort);
@@ -132,11 +133,11 @@ AiExplainClient::Result AiExplainClient::explainSentence(const std::string& sent
                                                          freeink::SecureHttpClient* session,
                                                          const std::function<bool()>& shouldAbort) {
   // No headword: a good-sentence collected from RSS is the whole input. Ask for
-  // the three sections explicitly (the system prompt already defines them).
+  // the two sections explicitly (the system prompt already defines them).
   std::string ctx = sentence;
   if (ctx.size() > 900) ctx.resize(900);
   char buf[1024];
-  std::snprintf(buf, sizeof(buf), "Explain this English sentence with the three sections:\n%s", ctx.c_str());
+  std::snprintf(buf, sizeof(buf), "Explain this English sentence with the two sections:\n%s", ctx.c_str());
   return postPrompt(buf, session, shouldAbort);
 }
 

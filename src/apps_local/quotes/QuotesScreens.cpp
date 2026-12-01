@@ -519,11 +519,25 @@ void list(toybox::Screen& s, const ListModel& m) {
     button(s, makeRect(footer.x + w + 8, footer.y, w, footer.height), tr(STR_DELETE), DeleteSelected, true);
     button(s, makeRect(footer.right() - w, footer.y, w, footer.height), tr(STR_CANCEL), ExitManage);
   } else if (m.pages > 1) {
-    pageui::build(s, footer, m.page + 1, m.pages, Page, -1, Page, 1);
+    // v29: match the Apps grid pager -- a centred row of page dots plus tappable
+    // left/right chevrons. Horizontal swipe paging is handled by the Activity.
+    const auto ink = fui::Paint::solid(fui::Color::Black);
+    pageui::drawDots(s.target(), fui::makeRect(footer.x + 44, footer.y, footer.width - 88, footer.height),
+                     m.page + 1, m.pages);
+    for (int direction : {-1, 1}) {
+      const int page = m.page + direction;
+      if (page < 0 || page >= m.pages) continue;
+      const auto arrow = fui::makeRect(direction < 0 ? footer.x : footer.right() - 44, footer.y, 44, footer.height);
+      const int cx = arrow.x + arrow.width / 2, cy = arrow.y + arrow.height / 2, d = 8;
+      s.target().line({int16_t(cx - direction * 4), int16_t(cy - d)},
+                      {int16_t(cx + direction * 4), int16_t(cy)}, 2, ink);
+      s.target().line({int16_t(cx + direction * 4), int16_t(cy)},
+                      {int16_t(cx - direction * 4), int16_t(cy + d)}, 2, ink);
+      s.frame().hit(arrow, Page, direction, fui::InputDefault | fui::InputNext);
+    }
   } else if (oneBookPage) {
-    const auto count = pageui::layout(footer).count;
-    dashboard::frame(s, count);
-    pixelui::text(s.target(), count, "1 / 1", pixelui::kSmall, fui::Color::Black, fui::TextAlign::Center);
+    // v29: a single-dot indicator keeps the pager style consistent with Apps.
+    pageui::drawDots(s.target(), footer, 1, 1);
   }
 }
 
