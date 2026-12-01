@@ -887,24 +887,22 @@ void QuotesActivity::render(RenderLock&&) {
   pixelui::bindFonts(target, renderer);
   static_assert(readingui::kReadingFont < fui::GfxRendererTarget::FONT_SLOTS);
   if (view == View::AiExplain && !failed) {
-    // AI answers carry Chinese text. NOTOSANS_* IDs are not registered in
-    // CrossNext's font map (only Noto Serif is bundled at startup), so bind the
-    // same SD-backed face the quote detail view already verified instead.
-    if (!quoteFontId) updateQuoteFont();
-    if (quoteFontId) {
-      renderer.ensureSdCardFontReady(quoteFontId, aiText, 0x01);
-      target.setFont(readingui::kReadingFont, quoteFontId);
-    }
+    // AI answers are Chinese/English mixed prose. Bind the self-contained
+    // built-in CJK face directly to the body slot: it covers ASCII, punctuation
+    // and Chinese, so no fallback whole-string switch (which fontfallback can
+    // veto via losesCoverage) is needed. A dynamic quoteFontId had no CJK
+    // fallback registered at all, which dropped every Chinese glyph.
+    target.setFont(readingui::kReadingFont, CJK_BUILTIN_FONT_ID);
   } else if (view == View::Detail && visibleCount && !failed) {
     if (!quoteFontId) updateQuoteFont();
     if (!quoteGlyphsReady) {
       renderer.ensureSdCardFontReady(quoteFontId, quote.body, 0x01);
-      // The inline AI answer carries Chinese text: prime the chosen face for
-      // those glyphs too (missing glyphs fall back to the built-in CJK face).
-      if (hasInlineExplain) renderer.ensureSdCardFontReady(quoteFontId, inlineExplain, 0x01);
       quoteGlyphsReady = true;
     }
     target.setFont(readingui::kReadingFont, quoteFontId);
+    // The inline AI box draws from a dedicated slot bound to the CJK face, so
+    // its Chinese answer is complete regardless of the quote's chosen font.
+    target.setFont(quotesui::kAiExplainFont, CJK_BUILTIN_FONT_ID);
   }
   const int capacity = listCapacity(target.deviceContext());
   if (!scanning && view == View::List && cachedCapacity != capacity) {

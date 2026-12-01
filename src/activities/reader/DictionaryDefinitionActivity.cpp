@@ -766,13 +766,16 @@ void DictionaryDefinitionActivity::navigateDefinition() {
 // ---------------------------------------------------------------------------
 
 int DictionaryDefinitionActivity::bodyFontId() const {
-  // AI answers carry Chinese text. dictionaryFont() can select the dynamic SD
-  // reader font, whose ID has no registered CJK fallback, so Chinese glyphs
-  // become black boxes. Register the built-in CJK face on whichever ID this
-  // card actually draws with; setFallbackFont() is idempotent.
-  const int fontId = aiResultCard ? dictionaryFont(renderer, definition.c_str(), false) : definitionFontId;
-  renderer.setFallbackFont(fontId, CJK_BUILTIN_FONT_ID);
-  return fontId;
+  // AI answers are Chinese/English mixed prose. The fallback resolver switches
+  // the WHOLE string only when improves && !losesCoverage; a dynamic SD reader
+  // font that covers a few glyphs the sparse built-in CJK face lacks can veto
+  // that switch and leave Chinese as boxes ("translation sometimes incomplete").
+  // The AI result card is dedicated to the answer, so draw it directly with the
+  // built-in CJK face, which itself covers ASCII, punctuation and Chinese.
+  // Ordinary dictionary entries keep the user's selected reading font.
+  if (aiResultCard) return CJK_BUILTIN_FONT_ID;
+  renderer.setFallbackFont(definitionFontId, CJK_BUILTIN_FONT_ID);
+  return definitionFontId;
 }
 
 void DictionaryDefinitionActivity::ensureAiSession() {

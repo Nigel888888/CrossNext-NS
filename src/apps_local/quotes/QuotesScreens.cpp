@@ -570,8 +570,9 @@ int detail(toybox::Screen& s, const DetailModel& m, pagedtext::Work& work, paged
       const int aiTop = footer.y - aiH;
       aiBox = makeRect(passage.x, aiTop, passage.width, aiH);
       // The framed window: border, "AI Explain" title, a page counter and the
-      // paginated answer. Chinese glyphs come from the CJK fallback that
-      // ToyboxFonts binds onto kReadingFont (see main.cpp / ToyboxFonts.cpp).
+      // paginated answer. The answer is drawn from a dedicated slot bound to
+      // the built-in CJK face (QuotesActivity::render), so Chinese is complete
+      // regardless of the quote body's chosen font or fallback coverage vetoes.
       dashboard::frame(s, aiBox);
       const int inset = 8;
       const auto titleBand = makeRect(aiBox.x + inset, aiBox.y + inset, aiBox.width - 2 * inset, lineHeight);
@@ -580,12 +581,12 @@ int detail(toybox::Screen& s, const DetailModel& m, pagedtext::Work& work, paged
       const auto textBox = makeRect(aiBox.x + inset, titleBand.bottom() + 4, aiBox.width - 2 * inset,
                                     aiBox.bottom() - inset - (titleBand.bottom() + 4));
       int aiPainted = 0;
-      aiPages = pagedtext::draw(s.target(), textBox, m.aiText, kReadingFont, m.aiPage, *aiWork, &aiPainted,
+      aiPages = pagedtext::draw(s.target(), textBox, m.aiText, kAiExplainFont, m.aiPage, *aiWork, &aiPainted,
                                 pagedtext::Alignment::Left, pagedtext::Source::InvalidateOnChange);
       if (m.aiPages) *m.aiPages = aiPages;
       const int aiPage = std::min(m.aiPage, aiPages - 1);
       if (aiPage != m.aiPage)
-        pagedtext::draw(s.target(), textBox, m.aiText, kReadingFont, aiPage, *aiWork, &aiPainted,
+        pagedtext::draw(s.target(), textBox, m.aiText, kAiExplainFont, aiPage, *aiWork, &aiPainted,
                         pagedtext::Alignment::Left, pagedtext::Source::InvalidateOnChange);
       if (aiPages > 1) {
         char counter[24];

@@ -3,6 +3,11 @@
 #include "../ui/ToyboxScreen.h"
 namespace quotesui {
 namespace fui = freeink::ui;
+// Dedicated font slot for the inline AI explanation box. It is bound to the
+// built-in CJK face by QuotesActivity::render() so Chinese answers render
+// complete regardless of the quote body's user-selected font. Slot 4 is free
+// in the detail view (its chrome uses 0/1/2/3/5).
+inline constexpr fui::FontId kAiExplainFont = 4;
 enum : fui::ActionId {
   Tab = 1,
   Sort,
