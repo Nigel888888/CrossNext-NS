@@ -144,9 +144,9 @@ void drawButton(const GfxRenderer& renderer, const Rect button, const char* labe
   } else {
     renderer.drawRoundedRect(button.x, button.y, button.width, button.height, 1, radius, true);
   }
-  const int textWidth = renderer.getTextWidth(NOTOSANS_18_FONT_ID, label);
-  const int textHeight = renderer.getTextHeight(NOTOSANS_18_FONT_ID);
-  renderer.drawText(NOTOSANS_18_FONT_ID, button.x + (button.width - textWidth) / 2,
+  const int textWidth = renderer.getTextWidth(UI_12_FONT_ID, label);
+  const int textHeight = renderer.getTextHeight(UI_12_FONT_ID);
+  renderer.drawText(UI_12_FONT_ID, button.x + (button.width - textWidth) / 2,
                     button.y + (button.height - textHeight) / 2, label, foregroundBlack);
 }
 
@@ -712,8 +712,8 @@ void WeatherActivity::render(RenderLock&&) {
   // four metrics, then a five-column week strip -- all separated by hairlines.
   const int pad = std::max(16, metrics.contentSidePadding / 2);
   const int lineGap = std::max(6, metrics.verticalSpacing / 2);
-  const int bigFont = NOTOSANS_18_FONT_ID;
-  const int smallFont = NOTOSANS_12_FONT_ID;
+  const int bigFont = UI_12_FONT_ID;
+  const int smallFont = UI_10_FONT_ID;
   const int bigLine = renderer.getLineHeight(bigFont);
   const int smallLine = renderer.getLineHeight(smallFont);
   const int innerW = card.width - 2 * pad;
@@ -721,9 +721,7 @@ void WeatherActivity::render(RenderLock&&) {
   int y = card.y + pad;
 
   renderer.drawText(bigFont, card.x + pad, y, tr(STR_WEATHER_TODAY), true, EpdFontFamily::BOLD);
-  drawSun(renderer, card.x + card.width - pad - 20, y + bigLine / 2, 18);
   y += bigLine + lineGap;
-  divider(y);
   y += lineGap + 2;
 
   if (cache_.valid && cache_.city == location_.name) {

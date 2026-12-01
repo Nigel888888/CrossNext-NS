@@ -71,6 +71,7 @@ class FrontlightPanelActivity final : public Activity, private UiAppHost {
   void runTile(int idx);
   void openBluetoothSettings();
   void openWifiSettings();
+  void openProgressSync();
   void syncLightState(bool useSavedWarmth = false);
   void syncBluetoothState(bluetoothui::State state);
   // Copy the panel's live brightness/warmth/lightOn into SETTINGS and save if

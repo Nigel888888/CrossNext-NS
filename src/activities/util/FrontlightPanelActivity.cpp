@@ -24,6 +24,7 @@
 #include "activities/settings/BleSettingsActivity.h"
 #include "apps_local/power/FrontlightSchedule.h"
 #include "apps_local/power/PowerMenuActivity.h"
+#include "apps_local/reading/ReadingStatsSyncActivity.h"
 #include "apps_local/ui/PixelMenuTheme.h"
 #include "apps_local/ui/QuickSettingsDirtyRegion.h"
 #include "apps_local/ui/Rotation.h"
@@ -264,6 +265,9 @@ void FrontlightPanelActivity::runTile(const int idx) {
       powermenu::request(powermenu::Action::Restart);
       close();
       return;
+    case quickui::Shortcut::Sync:
+      openProgressSync();
+      break;
     case quickui::Shortcut::Count:
       break;
   }
@@ -364,6 +368,19 @@ void FrontlightPanelActivity::openWifiSettings() {
     backdropPainted = false;
     requestUpdate();
   });
+}
+
+void FrontlightPanelActivity::openProgressSync() {
+  // v27: sync all books' reading progress with the KOReader sync server.
+  // ReadingStatsSyncActivity handles Wi-Fi and credentials itself; close the
+  // drop-down once it finishes so the parent page repaints underneath.
+  persistLightSettings();
+  auto next = makeUniqueNoThrow<ReadingStatsSyncActivity>(renderer, mappedInput);
+  if (!next) {
+    LOG_ERR("QUICK", "OOM: progress sync");
+    return;
+  }
+  startActivityForResult(std::move(next), [this](const ActivityResult&) { close(); });
 }
 
 bool FrontlightPanelActivity::handleHomeGesture() {

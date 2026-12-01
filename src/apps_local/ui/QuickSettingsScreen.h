@@ -55,6 +55,8 @@ inline const char* label(Shortcut shortcut, bool lightOn = true, bool warmOn = t
       return tr(STR_POWER_OFF);
     case Shortcut::Restart:
       return tr(STR_POWER_RESTART);
+    case Shortcut::Sync:
+      return tr(STR_SYNC_PROGRESS);
     case Shortcut::Count:
       break;
   }
@@ -73,6 +75,7 @@ inline const freeink::Icon& icon(Shortcut shortcut, bool on = true, bool right =
   static constexpr freeink::Icon bluetooth{64, 64, 32, settingsicons::QuickBluetoothBits};
   static constexpr freeink::Icon lock{64, 64, 32, settingsicons::QuickLockBits};
   static constexpr freeink::Icon power{64, 64, 32, settingsicons::QuickPowerBits};
+  static constexpr freeink::Icon sync{64, 64, 32, settingsicons::SyncBits};
   switch (shortcut) {
     case Shortcut::Dark:
     case Shortcut::Sleep:
@@ -94,6 +97,8 @@ inline const freeink::Icon& icon(Shortcut shortcut, bool on = true, bool right =
       return lock;
     case Shortcut::Off:
       return power;
+    case Shortcut::Sync:
+      return sync;
     case Shortcut::Count:
       break;
   }
