@@ -305,7 +305,13 @@ void QuotesActivity::refresh(bool rebuildIndex, bool repaint) {
     }
     readingui::copyText(r.title, sizeof(r.title), quote.title);
     readingui::copyText(r.author, sizeof(r.author), quote.author);
-    readingui::copyText(r.preview, sizeof(r.preview), quote.body);
+    // v30: preview must be the original sentence only. Older entries stored the
+    // AI answer (Chinese) before the sentence in body; rendering that whole body
+    // makes fontfallback::resolve switch the entire run to the 14pt CJK face, so
+    // even the English looks bigger than on plain entries. quoteSourceSentence()
+    // returns the final non-empty line (the original sentence), keeping every
+    // preview on the same Latin font and size.
+    readingui::copyText(r.preview, sizeof(r.preview), quoteSourceSentence());
     r.index = n;
     r.page = quote.page;
     r.selected = selected[slot];

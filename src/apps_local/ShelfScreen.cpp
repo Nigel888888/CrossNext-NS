@@ -238,9 +238,11 @@ void buildMenu(toybox::Screen& screen, const MenuModel& model) {
       const auto band = fui::makeRect(body.x, body.bottom() - 48, body.width, 48);
       const auto ink = fui::Paint::solid(fui::Color::Black);
       screen.target().fill(fui::makeRect(band.x, band.y, band.width, 1), fui::Paint::dither(fui::Color::DarkGray));
-      // v12: dots instead of the numeric "1/3" counter.
-      drawPageDots(screen.target(), fui::makeRect(band.x + 44, band.y, band.width - 88, band.height),
-                   model.page + 1, model.pageCount);
+      // v30: numeric "page / total" pager instead of dots.
+      char pagerLabel[32];
+      std::snprintf(pagerLabel, sizeof(pagerLabel), "%d / %d", model.page + 1, model.pageCount);
+      pixelui::text(screen.target(), fui::makeRect(band.x + 44, band.y, band.width - 88, band.height), pagerLabel,
+                    pixelui::kSmall, fui::Color::Black, fui::TextAlign::Center);
       for (int direction : {-1, 1}) {
         const auto arrow = fui::makeRect(direction < 0 ? band.x : band.right() - 48, band.y, 48, 48);
         const bool enabled = model.page + direction >= 0 && model.page + direction < model.pageCount;
@@ -254,10 +256,12 @@ void buildMenu(toybox::Screen& screen, const MenuModel& model) {
       }
     } else {
       const auto bar = pageui::afterContent(body, rowsBottom, kPagerHeight);
-      // v12: dots instead of numbers; keep the left/right page hits.
+      // v30: numeric "page / total" pager instead of dots; keep the page hits.
       const auto ink = fui::Paint::solid(fui::Color::Black);
-      drawPageDots(screen.target(), fui::makeRect(bar.x + 44, bar.y, bar.width - 88, bar.height),
-                   model.page + 1, model.pageCount);
+      char pagerLabel[32];
+      std::snprintf(pagerLabel, sizeof(pagerLabel), "%d / %d", model.page + 1, model.pageCount);
+      pixelui::text(screen.target(), fui::makeRect(bar.x + 44, bar.y, bar.width - 88, bar.height), pagerLabel,
+                    pixelui::kSmall, fui::Color::Black, fui::TextAlign::Center);
       for (int direction : {-1, 1}) {
         const auto arrow = fui::makeRect(direction < 0 ? bar.x : bar.right() - 44, bar.y, 44, bar.height);
         const int enabled = model.page + direction >= 0 && model.page + direction < model.pageCount;
