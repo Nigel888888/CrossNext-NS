@@ -59,6 +59,10 @@ class ActivityManager {
   MappedInputManager& mappedInput;
   std::vector<std::unique_ptr<Activity>> stackActivities;
   std::unique_ptr<Activity> currentActivity;
+  // v36: Library is the only top-level page that survives a navigation
+  // Replace. It is parked here instead of being destructed, so gridCache,
+  // navigation state and the retained index snapshot stay warm.
+  std::unique_ptr<Activity> retainedLibraryActivity;
 
   void exitActivity(const RenderLock& lock);
   // The only way currentActivity is assigned. Arms the release gate first --
@@ -76,6 +80,8 @@ class ActivityManager {
   std::unique_ptr<Activity> pendingActivity;
   enum class PendingAction { None, Push, Pop, Replace };
   PendingAction pendingAction = PendingAction::None;
+  // v36: true when pendingActivity is a parked activity being resumed.
+  bool pendingResume = false;
 
   // Task to render and display the activity
   TaskHandle_t renderTaskHandle = nullptr;
@@ -150,6 +156,10 @@ class ActivityManager {
 
   // Will replace currentActivity and drop all activities on stack
   void replaceActivity(std::unique_ptr<Activity>&& newActivity);
+  // v36: resume a parked activity instead of calling onEnter() on it.
+  void replaceActivity(std::unique_ptr<Activity>&& newActivity, bool resume);
+  // Drop the parked Library activity; next goToLibrary() builds a fresh one.
+  void invalidateRetainedLibrary();
 
   // goTo... functions are convenient wrapper for replaceActivity()
   void goToFileTransfer();

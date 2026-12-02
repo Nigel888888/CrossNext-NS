@@ -48,6 +48,13 @@ class Activity {
   virtual bool allowsEdgeBack() const { return edgeBackEnabled; }
   virtual void onEnter();
   virtual void onExit();
+  // v36: a top-level page may opt to survive a navigation Replace instead of
+  // being destroyed. ActivityManager parks it with onSuspend() and brings it
+  // back with onResume(); ordinary activities keep the original onExit path.
+  virtual bool retainsAcrossNavigation() const { return false; }
+  virtual bool retainedStateValid() const { return true; }
+  virtual void onSuspend() { onExit(); }
+  virtual void onResume() { onEnter(); }
   // Called under RenderLock before stacking this live parent below a child.
   virtual void prepareForChild() {}
   // Last chance to queue activity-owned state before sleep events are drained.

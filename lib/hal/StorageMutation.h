@@ -126,7 +126,9 @@ inline StorageMutation storageMutation(const char* path) {
       value == "/.crosspoint/stats-days-a.tmp" || value == "/.crosspoint/stats-days-b.tmp" ||
       value == "/.crosspoint/vocabulary/.list-words.tmp" || value == "/.crosspoint/vocabulary/.list-language.tmp")
     return StorageMutation::DerivedCache;
-  if (value == "/.crosspoint/shelf.cfg" || value == "/.crosspoint/shelf-hidden.cfg")
+  if (value == "/.crosspoint/shelf.cfg" || value == "/.crosspoint/shelf-hidden.cfg" ||
+      value == "/.crosspoint/recent.json" || value == "/.crosspoint/recent.json.tmp" ||
+      value == "/.crosspoint/recent.json.bak")
     return StorageMutation::NavigationState;
   if (value == "/.crosspoint/state.json" || value == "/.crosspoint/reading-history/.reset.tmp" ||
       value == "/.crosspoint/reading-history/.reset.bak" || storageStateKey(path).valid() ||

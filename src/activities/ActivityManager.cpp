@@ -366,12 +366,17 @@ void ActivityManager::loop() {
         LOG_DBG("ACT", "Pushed to activity stack, new size = %zu", stackActivities.size());
       }
       pendingAction = PendingAction::None;
+      const bool resume = pendingResume;  // v36: parked Library resume
+      pendingResume = false;
       setCurrentActivity(std::move(pendingActivity));
 
-      lock.unlock();  // onEnter may acquire its own lock
+      lock.unlock();  // onEnter/onResume may acquire its own lock
       {
         performance::Scope entering(performance::Stage::Enter);
-        currentActivity->onEnter();
+        if (resume)
+          currentActivity->onResume();
+        else
+          currentActivity->onEnter();
       }
 
       // onEnter may request another pending action, we will handle it in the next loop iteration
@@ -423,8 +428,17 @@ void ActivityManager::exitActivity(const RenderLock& lock) {
   // Note: lock must be held by the caller
   if (currentActivity) {
     performance::Scope leaving(performance::Stage::Leave);
-    currentActivity->onExit();
-    currentActivity.reset();
+    // v36: park a warm Library instead of destructing it. The strict validity
+    // check keeps stale pages from being resumed after books or settings change.
+    if (currentActivity->retainsAcrossNavigation() && currentActivity->retainedStateValid() &&
+        !retainedLibraryActivity) {
+      LOG_DBG("ACT", "Parking retained activity: %s", currentActivity->name.c_str());
+      currentActivity->onSuspend();
+      retainedLibraryActivity = std::move(currentActivity);
+    } else {
+      currentActivity->onExit();
+      currentActivity.reset();
+    }
   }
   // The outgoing screen's header back button must not eat taps on the next
   // screen; the next header draw re-records it.
@@ -432,6 +446,10 @@ void ActivityManager::exitActivity(const RenderLock& lock) {
 }
 
 void ActivityManager::replaceActivity(std::unique_ptr<Activity>&& newActivity) {
+  replaceActivity(std::move(newActivity), false);
+}
+
+void ActivityManager::replaceActivity(std::unique_ptr<Activity>&& newActivity, const bool resume) {
   idleWorkCancelled.store(true);
   idleWorkOwner.store(nullptr);
   pendingRemoteTurns.clear();
@@ -443,6 +461,7 @@ void ActivityManager::replaceActivity(std::unique_ptr<Activity>&& newActivity) {
     // Defer launch if we're currently in an activity, to avoid deleting the current activity
     // leading to the "delete this" problem
     pendingActivity = std::move(newActivity);
+    pendingResume = resume;
     pendingAction = PendingAction::Replace;
   } else {
     // No current activity, safe to launch immediately. Reached whenever the
@@ -452,8 +471,15 @@ void ActivityManager::replaceActivity(std::unique_ptr<Activity>&& newActivity) {
     setCurrentActivity(std::move(newActivity));
     lock.unlock();
     performance::Scope entering(performance::Stage::Enter);
-    currentActivity->onEnter();
+    if (resume)
+      currentActivity->onResume();
+    else
+      currentActivity->onEnter();
   }
+}
+
+void ActivityManager::invalidateRetainedLibrary() {
+  retainedLibraryActivity.reset();
 }
 
 void ActivityManager::goToFileTransfer() {
@@ -486,6 +512,22 @@ void ActivityManager::goToFileBrowser(std::string path) {
 }
 
 void ActivityManager::goToLibrary() {
+  // v36: re-enter the parked Library page directly. Do not call openRetained(),
+  // resetUi() or rebuild the cover grid; the instance still owns its PSRAM
+  // grid cache and complete page state.
+  if (currentActivity && currentActivity->name == "Library") {
+    requestUpdate();
+    return;
+  }
+  if (retainedLibraryActivity) {
+    if (!retainedLibraryActivity->retainedStateValid()) {
+      LOG_INF("ACT", "Dropping stale retained Library activity");
+      retainedLibraryActivity.reset();
+    } else {
+      replaceActivity(std::move(retainedLibraryActivity), true);
+      return;
+    }
+  }
   auto activity = makeUniqueNoThrow<LibraryListActivity>(renderer, mappedInput);
   if (!activity) {
     LOG_ERR("ACT", "OOM: library activity");
@@ -572,6 +614,7 @@ void ActivityManager::pushActivity(std::unique_ptr<Activity>&& activity) {
     pendingActivity.reset();
   }
   pendingActivity = std::move(activity);
+  pendingResume = false;
   pendingAction = PendingAction::Push;
 }
 
@@ -587,6 +630,7 @@ void ActivityManager::popActivity() {
     LOG_ERR("ACT", "pendingActivity while popActivity is not expected");
     pendingActivity.reset();
   }
+  pendingResume = false;
   pendingAction = PendingAction::Pop;
 }
 
@@ -793,6 +837,9 @@ void ActivityManager::prepareForRestart() {
   exitActivity(lock);
   for (auto it = stackActivities.rbegin(); it != stackActivities.rend(); ++it) (*it)->onExit();
   stackActivities.clear();
+  // v36: a parked Library must never survive a reboot/restart boundary.
+  retainedLibraryActivity.reset();
+  pendingResume = false;
   requestedUpdate = false;
 }
 

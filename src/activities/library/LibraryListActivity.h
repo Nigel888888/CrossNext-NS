@@ -19,6 +19,7 @@
 #include "apps_local/library/LibraryControls.h"
 #include "apps_local/library/LibraryCoverPrefetch.h"
 #include "apps_local/library/LibraryMenu.h"
+#include "apps_local/library/LibraryPreferences.h"
 #include "apps_local/library/PreparedCoverCache.h"
 #include "components/OptionPopup.h"
 
@@ -32,6 +33,12 @@ class LibraryListActivity final : public UiTabListActivity {
 
   void onEnter() override;
   void onExit() override;
+  // v36: Library survives a top-level navigation Replace. The parked instance
+  // keeps its gridCache, index snapshot, nav state and completed cover paint.
+  bool retainsAcrossNavigation() const override { return true; }
+  bool retainedStateValid() const override;
+  void onSuspend() override;
+  void onResume() override;
   void runIdleWork() override;
   bool presentationComplete() const override;
 
@@ -96,7 +103,7 @@ class LibraryListActivity final : public UiTabListActivity {
   uint16_t facetOrdinal(int row) const;
   library::LibraryFilter facetFilter;
   library::FacetCache facetChoices;
-  void closeIndex();
+  void closeIndex(bool keepFacets = false);
   bool openIndexForBrowsing();
   uint16_t facetCount = 0;
   enum class PendingMenu : int8_t { None = -1, Settings, Rebuild };
@@ -151,6 +158,18 @@ class LibraryListActivity final : public UiTabListActivity {
   std::atomic<EntryPhase> entryPhase{EntryPhase::Shell};
   unsigned long entryStartedAt = 0;
   bool sessionRestored = false;
+  // v36: snapshot used to reject a parked Library after books, storage or
+  // library/UI settings changed while it was off-screen.
+  uint32_t retainedContentRevision = 0;
+  uint32_t retainedResourceRevision = 0;
+  uint32_t retainedMediaRevision = 0;
+  uint32_t retainedArtRevision = 0;
+  libraryui::Preferences retainedPreferences{};
+  uint8_t retainedLayout = 0;
+  uint8_t retainedSortMethod = 0;
+  uint8_t retainedSortDirections = 0;
+  uint8_t retainedInverted = 0;
+  uint8_t retainedLanguage = 0;
   bool libraryReady() const { return entryPhase == EntryPhase::Ready; }
   enum class CoverPresentation : uint8_t { Unannounced, Notice, Loading, Complete };
   std::atomic<CoverPresentation> coverPresentation{CoverPresentation::Unannounced};

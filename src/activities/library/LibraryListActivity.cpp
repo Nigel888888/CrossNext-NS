@@ -329,14 +329,16 @@ void LibraryListActivity::initializeLibrary() {
   requestUpdate(true);
 }
 
-void LibraryListActivity::closeIndex() {
+void LibraryListActivity::closeIndex(const bool keepFacets) {
   prefetchCancelled = true;
   gridCoverBitmap.setMemorySource(nullptr, 0);
   coverPrefetch.release();
   preparedCover.release();
   prefetchFirst = -1;
   prefetchSlot = 0;
-  facetChoices.clear();
+  // v36: a suspended Library resumes with the same facet filter, so keep its
+  // resolved labels; normal exits still release the cache.
+  if (!keepFacets) facetChoices.clear();
   index.retainBrowseCache(library::libraryContentRevision());
   index.close();
 }
@@ -358,6 +360,82 @@ void LibraryListActivity::onExit() {
   Activity::onExit();
   gridCoverBitmap.setReadAheadBuffer(nullptr, 0);
   gridCache.reset();
+}
+
+bool LibraryListActivity::retainedStateValid() const {
+  // v36: only a fully painted cover grid is worth parking. A half-prepared
+  // Library would still need the slow path after resume and would hold PSRAM
+  // while off-screen for no benefit.
+  if (!libraryReady() || view != View::Books || !gridCacheValid || !gridCache ||
+      coverPresentation.load() != CoverPresentation::Complete)
+    return false;
+  if (retainedContentRevision != library::libraryContentRevision() ||
+      retainedResourceRevision != Storage.resourceRevision() ||
+      retainedMediaRevision != Storage.mediaRevision() || retainedArtRevision != homecover::sceneRevision() ||
+      retainedPreferences != preferences() || retainedLayout != SETTINGS.libraryLayout ||
+      retainedSortMethod != SETTINGS.librarySortMethod || retainedSortDirections != SETTINGS.librarySortDirections ||
+      retainedInverted != static_cast<uint8_t>(SETTINGS.screenInverted != 0) ||
+      retainedLanguage != static_cast<uint8_t>(I18N.getLanguage()))
+    return false;
+  // Keep a safe internal/PSRAM headroom for the reader while Library is parked.
+  return HalMemory::getPsramHeap().freeBytes >= 128 * 1024;
+}
+
+void LibraryListActivity::onSuspend() {
+  saveResidentSession();
+  const uint32_t revision = library::libraryContentRevision();
+  homecover::cancelScenePack();
+  prefetchCancelled = true;
+  coverWorkRequested = false;
+  coverAttempts = 0;
+  gridCoverFile.close();
+  gridCoverBitmap.setReadAheadBuffer(nullptr, 0);
+  // closeIndex(true) retains the browse snapshot and closes the SD handle, but
+  // keeps resolved facet labels because the resumed page has the same filter.
+  closeIndex(true);
+  retainedContentRevision = revision;
+  retainedResourceRevision = Storage.resourceRevision();
+  retainedMediaRevision = Storage.mediaRevision();
+  retainedArtRevision = homecover::sceneRevision();
+  retainedPreferences = preferences();
+  retainedLayout = SETTINGS.libraryLayout;
+  retainedSortMethod = SETTINGS.librarySortMethod;
+  retainedSortDirections = SETTINGS.librarySortDirections;
+  retainedInverted = static_cast<uint8_t>(SETTINGS.screenInverted != 0);
+  retainedLanguage = static_cast<uint8_t>(I18N.getLanguage());
+  sessionRestored = true;
+  LOG_DBG("LIB", "suspended warm page: prepare=%lu ms", millis() - entryStartedAt);
+  Activity::onExit();
+}
+
+void LibraryListActivity::onResume() {
+  entryStartedAt = millis();
+  RenderLock lock(*this);
+  Activity::onEnter();
+  // Re-arm the panel reveal gate and rebind theme/layout without clearing
+  // tabNavs, actions, strings or the completed grid cache.
+  resetUi();
+  const uint32_t revision = library::libraryContentRevision();
+  bool warm = retainedStateValid() && revision == retainedContentRevision;
+  if (warm) {
+    warm = index.openRetained(library::libraryIndexPath(), revision) &&
+           index.header().metadataEnabled == (SETTINGS.libraryUseMetadata != 0) &&
+           index.header().reserved[0] == content::VISIBILITY_VERSION;
+    if (warm) {
+      degraded = index.ranksDegraded();
+      entryPhase = EntryPhase::Ready;
+    }
+  }
+  if (!warm) {
+    LOG_INF("LIB", "warm resume unavailable; rebuilding Library page");
+    entryPhase = EntryPhase::Shell;
+    coverPresentation = CoverPresentation::Unannounced;
+    gridCacheValid = false;
+  }
+  presentationPending = true;
+  sessionRestored = true;
+  lockNextConfirmRelease = mappedInput.isPressed(MappedInputManager::Button::Confirm);
+  requestUpdate(true);
 }
 
 bool LibraryListActivity::rebuildIndex() {
