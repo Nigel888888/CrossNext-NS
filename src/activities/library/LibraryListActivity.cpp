@@ -2087,7 +2087,12 @@ void LibraryListActivity::buildGrid(UiScreen& screen) {
             renderer.copyRegionToBuffer(area.x, area.y, area.width, area.height, gridCache.get(), GRID_CACHE_BYTES);
     }
   }
-  const bool deferCovers = !cached && coverPresentation == CoverPresentation::Unannounced;
+  // v32: this is the first paint after entering Library. Cached thumbnails
+  // (memory prefetch or already-decoded BMP on the card) are cheap enough to
+  // draw now; only genuinely missing covers are deferred to idle work. The old
+  // blanket defer showed placeholders and forced an extra full repaint before
+  // any artwork appeared.
+  const bool firstPaint = !cached && coverPresentation == CoverPresentation::Unannounced;
   bool coversDeferred = false;
   bool completeArtwork = true;
   int prefetchedCovers = 0;
@@ -2143,7 +2148,8 @@ void LibraryListActivity::buildGrid(UiScreen& screen) {
                     renderer.copyPackedBufferToRegion(art.x, art.y, art.width, art.height, bytes.data, bytes.size);
             if (drawn) renderer.preserveImagePolarity(art.x, art.y, art.width, art.height);
             nativeDrawn = drawn;
-          } else if (!deferCovers) {
+          } else {
+            // Memory-only prefetch: safe to draw even on the first paint.
             gridCoverBitmap.setMemorySource(bytes.data, bytes.size);
             if (gridCoverBitmap.parseHeaders() == BmpReaderError::Ok)
               drawn = GUI.drawCoverThumbFill(renderer, gridCoverBitmap, Rect{art.x, art.y, art.width, art.height});
@@ -2157,11 +2163,14 @@ void LibraryListActivity::buildGrid(UiScreen& screen) {
         }
       }
       for (const int cachedHeight : heights) {
-        if (drawn || deferCovers) break;
+        if (drawn) break;
         std::snprintf(thumb, sizeof(pixelTitle), "/.crosspoint/%s_%lu/thumb_%s%d.bmp",
                       FsHelpers::hasXtcExtension(path) ? "xtc" : "epub",
                       static_cast<unsigned long>(std::hash<std::string>{}(path)),
                       FsHelpers::hasXtcExtension(path) && SETTINGS.xtcCoverRotation ? "ccw3_" : "", cachedHeight);
+        // On the first paint only open files that already exist; a missing
+        // thumbnail goes straight to the placeholder and idle preparation.
+        if (firstPaint && !Storage.exists(thumb)) continue;
         const auto beforeOpen = libraryui::PreparedCoverCache::sourceStamp();
         if (!Storage.openFileForRead("LIB", thumb, gridCoverFile)) continue;
         nativeDrawn = preparedCover.load(gridCoverFile, renderer, art,
@@ -2177,7 +2186,7 @@ void LibraryListActivity::buildGrid(UiScreen& screen) {
       }
       if (drawn && !nativeDrawn) nativeMissing |= 1u << n;
       if (!drawn) {
-        if (deferCovers) {
+        if (firstPaint) {
           coversDeferred = true;
         } else if (!(coverAttempts & (1u << n))) {
           gridMissingCovers |= 1u << n;
@@ -2185,7 +2194,7 @@ void LibraryListActivity::buildGrid(UiScreen& screen) {
         }
       }
     }
-    if (!drawn && coverCandidate && (deferCovers || !(coverAttempts & (1u << n)))) {
+    if (!drawn && coverCandidate && (firstPaint || !(coverAttempts & (1u << n)))) {
       completeArtwork = false;
       GUI.drawCoverPlaceholder(renderer, Rect{card.x, card.y, card.width, card.height});
     } else if (!drawn) {

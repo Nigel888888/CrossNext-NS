@@ -45,6 +45,15 @@ namespace {
 homeui::ShelfCatalogCache shelfCatalog;
 int shelfSlots(const GfxRenderer& renderer) { return renderer.getScreenWidth() > renderer.getScreenHeight() ? 3 : 6; }
 int requestedShelfPages() { return std::clamp(int(SETTINGS.homeRecentBookCount), 1, 10); }
+// v32: Home already opens the library index to build its cover grid. Keep a
+// bounded browse snapshot so the next Library entry can openRetained() instead
+// of re-reading the index from SD. Retaining is a no-op when PSRAM is tight.
+void retainLibraryBrowseCache(library::LibraryIndexFile& index) {
+  if (!index.isOpen()) return;
+  const uint32_t revision = library::libraryContentRevision();
+  index.cacheForBrowsing(nullptr, revision);
+  index.retainBrowseCache(revision);
+}
 bool hasShelfCatalog(int limit) {
   return shelfCatalog.matches(library::libraryContentRevision(), homecover::sceneRevision(),
                               SETTINGS.libraryUseMetadata != 0, limit);
@@ -208,6 +217,7 @@ void HomeActivity::loadShelfPage() {
     if (recentBooks.empty()) recentBooks.push_back(book);
     recentBooks.push_back(std::move(book));
   }
+  retainLibraryBrowseCache(reader->index);
   LOG_DBG("HOME", "shelf catalog %s, preparation=%lu ms", catalogHit ? "hit" : "miss", millis() - started);
 }
 
@@ -249,6 +259,7 @@ void HomeActivity::fillCoverGridFromLibrary() {
     if (index.ioFailed()) break;
     recentBooks.push_back(std::move(book));
   }
+  retainLibraryBrowseCache(index);
 }
 
 void HomeActivity::resolveGridCoverPaths() {
