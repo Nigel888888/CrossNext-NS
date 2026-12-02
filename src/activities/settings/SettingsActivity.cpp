@@ -700,9 +700,21 @@ void SettingsActivity::toggleCurrentSetting() {
     const auto enumLabels = setting.enumLabels();
     if (enumLabels.size() > 2) {
       const auto valuePtr = setting.valuePtr;
-      optionPopup.show(setting.nameId, enumLabels.data(), static_cast<int>(enumLabels.size()), currentValue,
+                      optionPopup.show(setting.nameId, enumLabels.data(), static_cast<int>(enumLabels.size()), currentValue,
                        [this, valuePtr, sleepScreenChanged, quickResumeTimeoutChanged](int idx) {
                          SETTINGS.*valuePtr = idx;
+                         // v31: an explicit choice of any non-Quick-Resume sleep
+                         // screen must win. Without this, a previous Quick Resume
+                         // selection leaves preserveQuickResumeTimeoutOn set, so
+                         // quickResumeSleepScreen stays AFTER_TIMEOUT and
+                         // SleepActivity silently overrides the new mode on every
+                         // automatic sleep.
+                         if (sleepScreenChanged && idx != CrossPointSettings::SLEEP_SCREEN_MODE::QUICK_RESUME) {
+                           SETTINGS.quickResumeSleepScreen =
+                               CrossPointSettings::QUICK_RESUME_SLEEP_SCREEN::QUICK_RESUME_NEVER;
+                           preserveQuickResumeTimeoutOn = false;
+                           quickResumeTimeoutAutoEnabled = false;
+                         }
                          syncQuickResumeTimeoutForSleepScreen(sleepScreenChanged, quickResumeTimeoutChanged);
                          persistSettings();
                          rebuildSettingsLists();

@@ -28,10 +28,13 @@ inline void styleRows(freeink::ui::ListProps& p, bool boxed = false) {
     p.toggleCheckbox = true;
     p.toggleWidth = p.toggleHeight = 38;
     p.rowStyles = toybox::rowStyles();
-    p.rowStyles.normal.borderWidth = 1;
+    // v31: no four-sided row boxes and no section frames -- the approved
+    // Settings look keeps only the thin horizontal rules between rows.
+    p.rowStyles.normal.borderWidth = 0;
     p.rowStyles.focused = p.rowStyles.active = p.rowStyles.selected;
     p.selectionMarker = freeink::ui::SelectionMarker::None;
-    p.separatorPaint = freeink::ui::Paint::solid(freeink::ui::Color::Transparent);
+    p.separatorPaint = chrome::lightHeader ? lightui::rule
+                                           : freeink::ui::Paint::dither(freeink::ui::Color::DarkGray);
   } else if (chrome::lightHeader) {
     p.labelText.font = 0;
     p.labelText.maxLines = 3;
@@ -56,6 +59,9 @@ void drawRows(Screen& screen, freeink::ui::ListProps& props, bool home) {
   if (home && chrome::lightHeader)
     freeink::ui::list(screen.frame(), screen.body(), props);
   else
-    pixelui::list(screen, props, false, true, pixelui::kBorder, true, !home);
+    // v31: frameSections and a non-zero frameWidth are what draw the left and
+    // right section rules. With the row borders already disabled above, pass
+    // false/0 so only separatorPaint remains visible.
+    pixelui::list(screen, props, false, false, 0, true, !home);
 }
 }  // namespace settingsui

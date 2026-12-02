@@ -157,8 +157,10 @@ void LibraryListActivity::onEnter() {
   gridFileName.reserve(256);
 
   restoreResidentLibrary();
-  if (!libraryReady()) initializeLibrary();
-
+  // v31: keep navigation responsive. When the retained index cannot be reused,
+  // let render() schedule initializeLibrary() as idle work instead of doing
+  // SD/index I/O on the UI task. The shell and loading notice paint first, and
+  // the ready state arrives in the same frame budget as the cover work.
   lockNextConfirmRelease = mappedInput.isPressed(MappedInputManager::Button::Confirm);
   requestUpdate(true);
 }
@@ -2026,20 +2028,24 @@ void LibraryListActivity::buildGrid(UiScreen& screen) {
   // left/right arrows, no numeric "1 / 3" counter. The pager sits just above
   // the shared nav bar; prev/next keep the same ACTION_GRID_PAGE routing.
   const int page = first / pageSize;
-  const auto dotBand = fui::makeRect(grid.pager.x, grid.pager.y, grid.pager.width, 28);
+  // v31: align with the Apps grid's 44px pager band. grid.pager starts 52px
+  // above the nav bar; adding 8 puts the dot centre at navTop-22, exactly where
+  // ShelfScreen::buildGridMenu draws its dots, so switching pages no longer
+  // makes the indicator jump vertically.
+  const auto dotBand = fui::makeRect(grid.pager.x, grid.pager.y + 8, grid.pager.width, 44);
   const auto pagerInk = fui::Paint::solid(fui::Color::Black);
   const auto pagerFaint = fui::Paint::dither(fui::Color::LightGray);
-  pageui::drawDots(screen.target(), fui::makeRect(dotBand.x + 40, dotBand.y, dotBand.width - 80, dotBand.height),
+  pageui::drawDots(screen.target(), fui::makeRect(dotBand.x + 44, dotBand.y, dotBand.width - 88, dotBand.height),
                    page + 1, pages);
   for (int direction : {-1, 1}) {
     const auto arrow =
-        fui::makeRect(direction < 0 ? dotBand.x : dotBand.right() - 40, dotBand.y, 40, dotBand.height);
+        fui::makeRect(direction < 0 ? dotBand.x : dotBand.right() - 44, dotBand.y, 44, dotBand.height);
     const bool enabled = page + direction >= 0 && page + direction < pages;
     const int cx = arrow.x + arrow.width / 2, cy = arrow.y + arrow.height / 2;
     const auto paint = enabled ? pagerInk : pagerFaint;
-    screen.target().line({int16_t(cx - direction * 4), int16_t(cy - 6)}, {int16_t(cx + direction * 4), int16_t(cy)},
+    screen.target().line({int16_t(cx - direction * 4), int16_t(cy - 7)}, {int16_t(cx + direction * 4), int16_t(cy)},
                          2, paint);
-    screen.target().line({int16_t(cx + direction * 4), int16_t(cy)}, {int16_t(cx - direction * 4), int16_t(cy + 6)},
+    screen.target().line({int16_t(cx + direction * 4), int16_t(cy)}, {int16_t(cx - direction * 4), int16_t(cy + 7)},
                          2, paint);
     // ACTION_GRID_PAGE is ACTION_VIEW; its handler reads value as a 1-based
     // page (target = (value-1)*pageSize), so prev = page, next = page+2.
