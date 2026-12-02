@@ -122,7 +122,7 @@ LibraryListActivity::LibraryListActivity(GfxRenderer& renderer, MappedInputManag
 }
 
 void LibraryListActivity::saveResidentSession() {
-  if (!libraryReady() || view != View::Books) {
+  if (!libraryReady()) {
     gLibrarySession.valid = false;
     return;
   }
@@ -1332,8 +1332,9 @@ void LibraryListActivity::applyFilter() {
   path.reserve(520);
   std::unique_ptr<libraryui::FinishedBooks> finished;
   if (!(SETTINGS.libraryDisplay & libraryui::kFinished)) {
-    // The completion lookup takes priority over the optional metadata snapshot.
-    index.dropBrowseCache();
+    // v35: keep the browse snapshot alive. Dropping it here destroyed the
+    // retained cache taken by openRetained(), so the next Library entry had to
+    // rebuild from SD and the current filter also read every record from SD.
     finished = makeUniqueNoThrow<libraryui::FinishedBooks>();
     if (!finished || !finished->begin()) {
       LOG_ERR("LIB", "Finished-book filter unavailable");

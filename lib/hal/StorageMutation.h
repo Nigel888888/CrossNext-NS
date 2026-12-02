@@ -144,6 +144,12 @@ inline StorageMutation storageMutation(const char* path) {
   for (size_t i = prefix; i < name.size(); ++i)
     if (name[i] < '0' || name[i] > '9') return StorageMutation::Resources;
   const auto file = value.substr(slash + 1);
+  // v35: generated cover thumbnails are derived from the book plus reading
+  // progress. Treating them as normal resources bumps resourceRevision on every
+  // cover pass, which invalidates the retained Library index snapshot and the
+  // cached cover scene even though the book itself did not change.
+  if (file.substr(0, 6) == "thumb_" && file.size() > 10 && file.substr(file.size() - 4) == ".bmp")
+    return StorageMutation::DerivedCache;
   return file == "progress.bin" || file == "progress.bin.tmp" ? StorageMutation::ReadingState
                                                               : StorageMutation::Resources;
 }

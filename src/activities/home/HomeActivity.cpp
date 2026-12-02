@@ -217,6 +217,11 @@ void HomeActivity::loadShelfPage() {
     if (recentBooks.empty()) recentBooks.push_back(book);
     recentBooks.push_back(std::move(book));
   }
+  // v35: a shelf-catalog hit normally never opened the index. Open it briefly
+  // so the browse snapshot can still be retained for the next Library entry;
+  // without this, the v34 retained fast path is unavailable whenever Home is
+  // warm-started from its catalog.
+  if (catalogReady && !opened) opened = reader->index.open(library::libraryIndexPath());
   retainLibraryBrowseCache(reader->index);
   LOG_DBG("HOME", "shelf catalog %s, preparation=%lu ms", catalogHit ? "hit" : "miss", millis() - started);
 }

@@ -770,10 +770,10 @@ int DictionaryDefinitionActivity::bodyFontId() const {
   // the WHOLE string only when improves && !losesCoverage; a dynamic SD reader
   // font that covers a few glyphs the sparse built-in CJK face lacks can veto
   // that switch and leave Chinese as boxes ("translation sometimes incomplete").
-  // The AI result card is dedicated to the answer, so draw it directly with the
-  // built-in CJK face, which itself covers ASCII, punctuation and Chinese.
-  // Ordinary dictionary entries keep the user's selected reading font.
-  if (aiResultCard) return CJK_BUILTIN_FONT_ID;
+  // v35: the built-in CJK face is a full-em 14pt font, so the AI result card
+  // looked much larger than the reader page and could overflow the card footer
+  // over the pager. Use the selected reading face for both ordinary definitions
+  // and AI results, with the built-in CJK font as a glyph fallback only.
   renderer.setFallbackFont(definitionFontId, CJK_BUILTIN_FONT_ID);
   return definitionFontId;
 }

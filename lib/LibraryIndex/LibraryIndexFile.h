@@ -72,7 +72,7 @@ class LibraryIndexFile {
   bool canReuseBrowseCache(uint32_t contentRevision) const;
   // Transfer, never copy, a small valid snapshot across Library lifetimes.
   // Larger indexes keep the ordinary per-open cache to protect reader headroom.
-  static constexpr size_t RETAINED_CACHE_LIMIT = 512 * 1024;
+  static constexpr size_t RETAINED_CACHE_LIMIT = 1024 * 1024;
   void retainBrowseCache(uint32_t contentRevision);
   static void releaseRetainedBrowseCache();
   // Yield optional storage to required browser data; do not reacquire until reopen.

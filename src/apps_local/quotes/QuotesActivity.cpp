@@ -906,9 +906,12 @@ void QuotesActivity::render(RenderLock&&) {
       quoteGlyphsReady = true;
     }
     target.setFont(readingui::kReadingFont, quoteFontId);
-    // The inline AI box draws from a dedicated slot bound to the CJK face, so
-    // its Chinese answer is complete regardless of the quote's chosen font.
-    target.setFont(quotesui::kAiExplainFont, CJK_BUILTIN_FONT_ID);
+    // v35: the inline AI box used the full-em 14pt CJK face, which made its
+    // English and Chinese visibly larger than the quote body. Use the same
+    // reading face for the dedicated AI slot and route missing Chinese glyphs
+    // through the built-in CJK fallback instead.
+    renderer.setFallbackFont(quoteFontId, CJK_BUILTIN_FONT_ID);
+    target.setFont(quotesui::kAiExplainFont, quoteFontId);
   }
   const int capacity = listCapacity(target.deviceContext());
   if (!scanning && view == View::List && cachedCapacity != capacity) {
