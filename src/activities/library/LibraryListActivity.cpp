@@ -277,11 +277,12 @@ bool LibraryListActivity::restoreResidentLibrary() {
     resolvePinned();
     applyFilter();
     const int count = listCount();
-    int& ring = activeNav().selected;
+    auto& nav = activeNav();
+    const int ring = nav.selected.load();
     if (count <= 0)
-      ring = 0;
+      nav.requestSelection(0);
     else if (ring > count)
-      ring = count;
+      nav.requestSelection(count);
     entryPhase = EntryPhase::Ready;
     LOG_DBG("LIB", "entry retained ready=%d revision=%u", count, revision);
     return true;
@@ -317,11 +318,12 @@ void LibraryListActivity::initializeLibrary() {
   resolvePinned();
   applyFilter();
   const int count = listCount();
-  int& ring = activeNav().selected;
+  auto& nav = activeNav();
+  const int ring = nav.selected.load();
   if (count <= 0)
-    ring = 0;
+    nav.requestSelection(0);
   else if (ring > count)
-    ring = count;
+    nav.requestSelection(count);
   LOG_DBG("LIB", "entry prepare=%lu ms count=%d", millis() - started, count);
   entryPhase = EntryPhase::Ready;
   requestUpdate(true);
