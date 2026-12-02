@@ -81,11 +81,97 @@ constexpr bool isGroupedOrder(library::SortOrder order) {
          order == library::SortOrder::TitleDesc;
 }
 
+// v34: Library activities are recreated on every top-level navigation switch.
+// Keep a compact, revision-checked session outside the activity so the next
+// instance can start in Ready state and reuse the existing cover scene cache.
+struct LibrarySession {
+  bool valid = false;
+  uint32_t contentRevision = 0;
+  uint8_t metadata = 0;
+  uint8_t visibility = 0;
+  int view = 0;
+  int activeTabIndex = 0;
+  library::SortOrder sortOrder = library::SortOrder::DateAddedDesc;
+  uint8_t descendingTabs = 1u << 0;
+  bool groupsCollapsed = false;
+  bool degraded = false;
+  bool filterFailed = false;
+  std::string query;
+  std::string headerSearchTitle;
+  library::LibraryFilter facetFilter;
+  library::Facet facetKind = library::Facet::Author;
+  char filterStatus[128]{};
+  std::vector<fui::ListNav> tabNavs;
+  fui::ListNav homeNav;
+  fui::ListNav expandedNav;
+  fui::ListNav preferencesNav;
+
+  bool matches() const {
+    return valid && contentRevision && contentRevision == library::libraryContentRevision() &&
+           metadata == static_cast<uint8_t>(SETTINGS.libraryUseMetadata != 0) &&
+           visibility == content::VISIBILITY_VERSION;
+  }
+};
+LibrarySession gLibrarySession;
+
 }  // namespace
 
 LibraryListActivity::LibraryListActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
     : UiTabListActivity("Library", renderer, mappedInput, true) {
   setInterfaceFontSection(menufont::Section::Library);
+}
+
+void LibraryListActivity::saveResidentSession() {
+  if (!libraryReady() || view != View::Books) {
+    gLibrarySession.valid = false;
+    return;
+  }
+  auto& s = gLibrarySession;
+  s.valid = true;
+  s.contentRevision = library::libraryContentRevision();
+  s.metadata = static_cast<uint8_t>(SETTINGS.libraryUseMetadata != 0);
+  s.visibility = content::VISIBILITY_VERSION;
+  s.view = static_cast<int>(view);
+  s.activeTabIndex = activeTabIndex;
+  s.sortOrder = sortOrder;
+  s.descendingTabs = descendingTabs;
+  s.groupsCollapsed = groupsCollapsed;
+  s.degraded = degraded;
+  s.filterFailed = filterFailed;
+  s.query = query;
+  s.headerSearchTitle = headerSearchTitle;
+  s.facetFilter = facetFilter;
+  s.facetKind = facetKind;
+  std::memcpy(s.filterStatus, filterStatus, sizeof(filterStatus));
+  s.tabNavs = tabNavs;
+  s.homeNav = homeNav;
+  s.expandedNav = expandedNav;
+  s.preferencesNav = preferencesNav;
+}
+
+bool LibraryListActivity::restoreResidentSession() {
+  if (!gLibrarySession.matches()) return false;
+  const auto& s = gLibrarySession;
+  view = View::Books;
+  activeTabIndex = std::clamp(s.activeTabIndex, 0, tabCount() - 1);
+  sortOrder = s.sortOrder;
+  descendingTabs = s.descendingTabs;
+  groupsCollapsed = s.groupsCollapsed;
+  degraded = s.degraded;
+  filterFailed = s.filterFailed;
+  query = s.query;
+  headerSearchTitle = s.headerSearchTitle;
+  facetFilter = s.facetFilter;
+  facetKind = s.facetKind;
+  std::memcpy(filterStatus, s.filterStatus, sizeof(filterStatus));
+  if (s.tabNavs.size() == static_cast<size_t>(tabCount()))
+    tabNavs = s.tabNavs;
+  homeNav = s.homeNav;
+  expandedNav = s.expandedNav;
+  preferencesNav = s.preferencesNav;
+  sessionRestored = true;
+  LOG_DBG("LIB", "session restore revision=%u ring=%d", s.contentRevision, ringPos());
+  return true;
 }
 
 void LibraryListActivity::onEnter() {
@@ -111,6 +197,9 @@ void LibraryListActivity::onEnter() {
     SETTINGS.saveToFile();
   }
   UiTabListActivity::onEnter();
+  // v34: restore the lightweight session after the base class has reset the
+  // per-tab ListNav slots, otherwise the remembered page/selection is cleared.
+  restoreResidentSession();
   app.on(ACTION_SEARCH, &LibraryListActivity::searchActionTrampoline, this);
   app.on(ACTION_REBUILD, &LibraryListActivity::rebuildActionTrampoline, this);
   app.on(ACTION_BACK, &LibraryListActivity::backActionTrampoline, this);
@@ -177,15 +266,24 @@ int LibraryListActivity::entryBookCount() const {
 }
 
 bool LibraryListActivity::restoreResidentLibrary() {
-  // Finished-book filtering needs its completion lookup before publishing a count.
-  if ((SETTINGS.libraryDisplay & libraryui::kFinished) &&
-      index.openRetained(library::libraryIndexPath(), library::libraryContentRevision()) &&
+  // v34: any Library entry may reuse the retained browse snapshot. Previously
+  // this fast path was limited to the Finished filter, so the ordinary cover
+  // grid always had to run the Shell -> Preparing -> Ready idle preparation.
+  const uint32_t revision = library::libraryContentRevision();
+  if (index.openRetained(library::libraryIndexPath(), revision) &&
       index.header().metadataEnabled == (SETTINGS.libraryUseMetadata != 0) &&
       index.header().reserved[0] == content::VISIBILITY_VERSION) {
     degraded = index.ranksDegraded();
     resolvePinned();
     applyFilter();
+    const int count = listCount();
+    int& ring = activeNav().selected;
+    if (count <= 0)
+      ring = 0;
+    else if (ring > count)
+      ring = count;
     entryPhase = EntryPhase::Ready;
+    LOG_DBG("LIB", "entry retained ready=%d revision=%u", count, revision);
     return true;
   }
   index.close();
@@ -218,7 +316,13 @@ void LibraryListActivity::initializeLibrary() {
     index.cacheForBrowsing(nullptr, library::libraryContentRevision());
   resolvePinned();
   applyFilter();
-  LOG_DBG("LIB", "entry prepare=%lu ms", millis() - started);
+  const int count = listCount();
+  int& ring = activeNav().selected;
+  if (count <= 0)
+    ring = 0;
+  else if (ring > count)
+    ring = count;
+  LOG_DBG("LIB", "entry prepare=%lu ms count=%d", millis() - started, count);
   entryPhase = EntryPhase::Ready;
   requestUpdate(true);
 }
@@ -244,6 +348,7 @@ bool LibraryListActivity::openIndexForBrowsing() {
 }
 
 void LibraryListActivity::onExit() {
+  saveResidentSession();
   homecover::cancelScenePack();
   closeIndex();
   facetChoices.deactivate();
@@ -2076,8 +2181,12 @@ void LibraryListActivity::buildGrid(UiScreen& screen) {
   if (!cached) {
     nativeMissing = 0;
     sceneKey = gridSceneKey(first, count, pageSize);
+    // v34: a restored session is allowed to use the boot-local scene pack on
+    // the first paint. A fresh entry still waits for the loading notice before
+    // doing pack I/O.
+    const bool allowScenePack = coverPresentation != CoverPresentation::Unannounced || sessionRestored;
     if (sceneKey && homecover::restoreScene(renderer, area, sceneKey, homecover::SceneKind::Library,
-                                            coverPresentation != CoverPresentation::Unannounced)) {
+                                            allowScenePack)) {
       cached = true;
       gridMissingCovers = 0;
       nativeMissing = uint16_t((1u << std::min(pageSize, count - first)) - 1);

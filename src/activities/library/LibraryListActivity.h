@@ -143,11 +143,14 @@ class LibraryListActivity final : public UiTabListActivity {
   static void backActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
 
   bool restoreResidentLibrary();
+  void saveResidentSession();
+  bool restoreResidentSession();
   int entryBookCount() const;
   void initializeLibrary();
   enum class EntryPhase : uint8_t { Shell, Preparing, Ready };
   std::atomic<EntryPhase> entryPhase{EntryPhase::Shell};
   unsigned long entryStartedAt = 0;
+  bool sessionRestored = false;
   bool libraryReady() const { return entryPhase == EntryPhase::Ready; }
   enum class CoverPresentation : uint8_t { Unannounced, Notice, Loading, Complete };
   std::atomic<CoverPresentation> coverPresentation{CoverPresentation::Unannounced};
