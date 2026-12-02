@@ -2536,7 +2536,11 @@ void LibraryListActivity::buildScreen(UiScreen& screen) {
     const bool covers = gridView();
     pixelui::begin(screen, (covers ? 0 : libraryui::kFooterHeight) +
                                (mappedInput.hasTouch() ? 0 : metrics.buttonHintsHeight) + navBottomReserve());
-    libraryui::filterTabs(screen, activeTabIndex, fui::NO_ACTION);
+    // v33: the finished cover grid opens straight onto the shelf without the
+    // legacy Recent/Collections/Filter tab band. The loading shell must match
+    // that geometry instead of briefly showing the old tab row and then
+    // removing it when the index becomes ready.
+    if (!covers) libraryui::filterTabs(screen, activeTabIndex, fui::NO_ACTION);
     const auto area = libraryui::entryBackdrop(renderer, screen.target(), screen.device(), screen.body(), covers,
                                                entryBookCount(), selectedEntry());
     if (covers) libraryui::loadingNotice(screen.target(), area, tr(STR_LIBRARY_LOADING));
