@@ -142,7 +142,10 @@ inline fui::GfxRendererTarget makeTarget(const GfxRenderer& renderer, const Face
   target.setFont(fui::GfxRendererTarget::FONT_TITLE, faces.title);
   target.setFont(3, kTileFontId);
   target.setFont(4, UI_10_FONT_ID);
-  target.setFont(fui::HEADER_CLOCK_FONT, kButtonFontId);
+  // v37: match the FreeInkUI/BaseTheme header clock (makeUiTarget uses
+  // UI_12_FONT_ID) so the clock does not change face between the Home/Settings
+  // and Apps/Library tab groups.
+  target.setFont(fui::HEADER_CLOCK_FONT, UI_12_FONT_ID);
   return target;
 }
 

@@ -52,6 +52,11 @@ class Activity {
   // being destroyed. ActivityManager parks it with onSuspend() and brings it
   // back with onResume(); ordinary activities keep the original onExit path.
   virtual bool retainsAcrossNavigation() const { return false; }
+  // v37: whether the page is currently in a state worth parking. Checked at
+  // leave time, from CURRENT state — retainedStateValid() is only meaningful
+  // after onSuspend() has stamped the retained revisions. Separating the two
+  // fixes v36's bootstrapping bug where a first leave never parked anything.
+  virtual bool canParkForNavigation() const { return retainsAcrossNavigation(); }
   virtual bool retainedStateValid() const { return true; }
   virtual void onSuspend() { onExit(); }
   virtual void onResume() { onEnter(); }

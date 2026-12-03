@@ -362,23 +362,33 @@ void LibraryListActivity::onExit() {
   gridCache.reset();
 }
 
+bool LibraryListActivity::canParkForNavigation() const {
+  // v37: gate parking on the CURRENT state only. A fully painted Books grid is
+  // worth keeping; a half-prepared one would still need the slow path after
+  // resume. This deliberately does NOT consult the retained* stamps — those
+  // are written by onSuspend() and were still zero at v36's leave-time check,
+  // which is why v36 never parked anything.
+  return libraryReady() && view == View::Books && gridCacheValid && gridCache &&
+         coverPresentation.load() == CoverPresentation::Complete;
+}
+
 bool LibraryListActivity::retainedStateValid() const {
-  // v36: only a fully painted cover grid is worth parking. A half-prepared
-  // Library would still need the slow path after resume and would hold PSRAM
-  // while off-screen for no benefit.
-  if (!libraryReady() || view != View::Books || !gridCacheValid || !gridCache ||
-      coverPresentation.load() != CoverPresentation::Complete)
-    return false;
+  // v37: decide whether the PARKED page may be reused. Only checks that really
+  // change what the painted grid shows. Dropped from v36's list:
+  //   - artRevision: Home calls invalidateScenes() on every cover load, so the
+  //     stamp never survived a Home->Library round trip and forced a rebuild.
+  //   - resource/mediaRevision: opening a book or a thumbnail write bumps
+  //     these even though the grid content is unchanged.
+  //   - PSRAM headroom: the reader frees its own buffers; a low reading here
+  //     discarded a perfectly good cached page.
+  if (!canParkForNavigation()) return false;
   if (retainedContentRevision != library::libraryContentRevision() ||
-      retainedResourceRevision != Storage.resourceRevision() ||
-      retainedMediaRevision != Storage.mediaRevision() || retainedArtRevision != homecover::sceneRevision() ||
       retainedPreferences != preferences() || retainedLayout != SETTINGS.libraryLayout ||
       retainedSortMethod != SETTINGS.librarySortMethod || retainedSortDirections != SETTINGS.librarySortDirections ||
       retainedInverted != static_cast<uint8_t>(SETTINGS.screenInverted != 0) ||
       retainedLanguage != static_cast<uint8_t>(I18N.getLanguage()))
     return false;
-  // Keep a safe internal/PSRAM headroom for the reader while Library is parked.
-  return HalMemory::getPsramHeap().freeBytes >= 128 * 1024;
+  return true;
 }
 
 void LibraryListActivity::onSuspend() {
@@ -416,10 +426,17 @@ void LibraryListActivity::onResume() {
   // tabNavs, actions, strings or the completed grid cache.
   resetUi();
   const uint32_t revision = library::libraryContentRevision();
+  // v37: the painted grid cache and session are still owned by this instance.
+  // Reuse them on EVERY return unless the content or a display setting really
+  // changed (retainedStateValid()). The index handle is a cheap re-open from
+  // the on-card index file: prefer the retained in-RAM snapshot, but if the
+  // storage/media revision moved while we were away (Home/reader activity),
+  // fall back to a normal open instead of throwing away the painted grid.
   bool warm = retainedStateValid() && revision == retainedContentRevision;
   if (warm) {
-    warm = index.openRetained(library::libraryIndexPath(), revision) &&
-           index.header().metadataEnabled == (SETTINGS.libraryUseMetadata != 0) &&
+    bool indexReady = index.openRetained(library::libraryIndexPath(), revision);
+    if (!indexReady) indexReady = openIndexForBrowsing();
+    warm = indexReady && index.header().metadataEnabled == (SETTINGS.libraryUseMetadata != 0) &&
            index.header().reserved[0] == content::VISIBILITY_VERSION;
     if (warm) {
       degraded = index.ranksDegraded();

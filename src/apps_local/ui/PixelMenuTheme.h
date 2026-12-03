@@ -18,7 +18,12 @@ inline void bindFonts(freeink::ui::GfxRendererTarget& target, GfxRenderer& rende
   target.setFont(2, toybox::kDisplayFontId);
   target.setFont(3, toybox::kTileFontId);
   target.setFont(4, toybox::kLibraryFontId);
-  target.setFont(fui::HEADER_CLOCK_FONT, toybox::kButtonFontId);
+  // v37: bind the header clock to the same system font the FreeInkUI/BaseTheme
+  // path uses (makeUiTarget and BaseTheme::drawHeader). Apps/Library draw their
+  // top strip through this target; Home/Settings draw it through BaseTheme.
+  // Binding slot 5 to kButtonFontId here made the clock visibly change face
+  // when switching between those two groups of tabs.
+  target.setFont(fui::HEADER_CLOCK_FONT, UI_12_FONT_ID);
 }
 
 // Keep the host's shared theme derivation on its original UI font bindings.

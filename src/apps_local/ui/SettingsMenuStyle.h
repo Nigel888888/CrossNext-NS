@@ -33,8 +33,10 @@ inline void styleRows(freeink::ui::ListProps& p, bool boxed = false) {
     p.rowStyles.normal.borderWidth = 0;
     p.rowStyles.focused = p.rowStyles.active = p.rowStyles.selected;
     p.selectionMarker = freeink::ui::SelectionMarker::None;
-    p.separatorPaint = chrome::lightHeader ? lightui::rule
-                                           : freeink::ui::Paint::dither(freeink::ui::Color::DarkGray);
+    // v37: soften the Settings row separators. DarkGray dither was too heavy;
+    // LightGray dither keeps the thin rules readable but unobtrusive.
+    p.separatorPaint = chrome::lightHeader ? freeink::ui::Paint::dither(freeink::ui::Color::LightGray)
+                                           : freeink::ui::Paint::dither(freeink::ui::Color::LightGray);
   } else if (chrome::lightHeader) {
     p.labelText.font = 0;
     p.labelText.maxLines = 3;
@@ -44,7 +46,8 @@ inline void styleRows(freeink::ui::ListProps& p, bool boxed = false) {
     p.rowHeight = 70;
     p.rowPaddingY = 10;
     p.headerText.bold = true;
-    p.separatorPaint = freeink::ui::Paint::dither(freeink::ui::Color::DarkGray);
+    // v37: match the softened separator used on the boxed Settings rows.
+    p.separatorPaint = freeink::ui::Paint::dither(freeink::ui::Color::LightGray);
     p.rowStyles.normal.borderWidth = 0;
     p.rowStyles.normal.background = freeink::ui::Paint::solid(freeink::ui::Color::White);
     p.rowStyles.normal.foreground = freeink::ui::Paint::solid(freeink::ui::Color::Black);

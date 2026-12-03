@@ -36,6 +36,7 @@ class LibraryListActivity final : public UiTabListActivity {
   // v36: Library survives a top-level navigation Replace. The parked instance
   // keeps its gridCache, index snapshot, nav state and completed cover paint.
   bool retainsAcrossNavigation() const override { return true; }
+  bool canParkForNavigation() const override;
   bool retainedStateValid() const override;
   void onSuspend() override;
   void onResume() override;

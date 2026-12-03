@@ -428,9 +428,13 @@ void ActivityManager::exitActivity(const RenderLock& lock) {
   // Note: lock must be held by the caller
   if (currentActivity) {
     performance::Scope leaving(performance::Stage::Leave);
-    // v36: park a warm Library instead of destructing it. The strict validity
-    // check keeps stale pages from being resumed after books or settings change.
-    if (currentActivity->retainsAcrossNavigation() && currentActivity->retainedStateValid() &&
+    // v37: park a warm Library instead of destructing it. Use canParkForNavigation()
+    // (a CURRENT-state check here) as the gate: v36 called retainedStateValid()
+    // at leave time, but its revision stamps are only written by onSuspend(),
+    // so on the very first leave they were still zero and the page was
+    // destroyed rather than parked — the retain never actually happened.
+    // onSuspend() stamps the revisions; resume re-validates them.
+    if (currentActivity->retainsAcrossNavigation() && currentActivity->canParkForNavigation() &&
         !retainedLibraryActivity) {
       LOG_DBG("ACT", "Parking retained activity: %s", currentActivity->name.c_str());
       currentActivity->onSuspend();
