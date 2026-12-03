@@ -104,8 +104,17 @@ class EpubReaderActivity final : public ReaderActivity {
   int firstTapY = 0;
   bool firstTapPending = false;
   int8_t firstTapDirection = 0;
-  static constexpr unsigned long DOUBLE_TAP_WINDOW_MS = 350;
-  static constexpr int DOUBLE_TAP_SLOP_PX = 48;
+  // v38: widened for the e-ink reader. 350ms / 48px made a second tap easy to
+  // miss (slow E-ink repaint between taps, single-hand grip drift), so the
+  // double-tap-to-lookup often degraded into a page turn.
+  static constexpr unsigned long DOUBLE_TAP_WINDOW_MS = 550;
+  // v38 "second tap wins": the page turn is only released once the timeout
+  // frame actually runs. If an E-ink repaint stalled the loop, firstTapPending
+  // can still be alive while wall-clock time has passed WINDOW_MS. Accept a
+  // nearby second tap up to this ceiling so it still cancels the turn instead
+  // of being misread as a fresh first tap (which used to turn the page).
+  static constexpr unsigned long DOUBLE_TAP_MAX_MS = 1400;
+  static constexpr int DOUBLE_TAP_SLOP_PX = 80;
   bool pendingPercentJump = false;
   float pendingSpineProgress = 0.0f;
   bool pendingScreenshot = false;

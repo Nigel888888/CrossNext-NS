@@ -831,7 +831,14 @@ void EpubReaderActivity::loop() {
     const unsigned long now = millis();
     const bool nearby = firstTapPending && std::abs(touch.tapX - firstTapX) <= DOUBLE_TAP_SLOP_PX &&
                         std::abs(touch.tapY - firstTapY) <= DOUBLE_TAP_SLOP_PX;
-    if (nearby && (now - firstTapAt) <= DOUBLE_TAP_WINDOW_MS) {
+    // v38 "second tap wins": accept the second tap whenever the first is still
+    // pending and the release edge is nearby, up to DOUBLE_TAP_MAX_MS. The old
+    // hard WINDOW_MS check rejected a legitimate second tap if an E-ink repaint
+    // delayed the loop past the window while the turn was still held — the tap
+    // then restarted the window and the held turn fired, reading as a page turn
+    // instead of a lookup. The pending flag itself is the authority: the
+    // timeout branch below is the only place that releases it.
+    if (nearby && (now - firstTapAt) <= DOUBLE_TAP_MAX_MS) {
       // Double tap: cancel the pending page turn and select the word.
       firstTapPending = false;
       firstTapAt = 0;
