@@ -100,6 +100,12 @@ KOReaderSyncActivity::KOReaderSyncActivity(GfxRenderer& renderer, MappedInputMan
   batchBooks = std::move(recentBooks);
 }
 
+KOReaderSyncActivity::KOReaderSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
+                                           std::vector<bookorbit::BatchBook> recentBooks, bool bookOrbit)
+    : KOReaderSyncActivity(renderer, mappedInput, std::string{}, {}, {}, {}, bookOrbit) {
+  batchBooks = std::move(recentBooks);
+}
+
 KOReaderSyncActivity::SavedPositionResult KOReaderSyncActivity::loadSavedBookPosition() {
   ensureEpubLoaded();
   if (!epub) return SavedPositionResult::Unavailable;

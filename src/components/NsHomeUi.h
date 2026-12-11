@@ -192,11 +192,12 @@ inline void drawProgress(GfxRenderer& r, const int x, const int y, const int wid
   if (pct >= 0 && width > 2) r.fillRect(x + 1, y + 1, std::max(1, (width - 2) * pct / 100), height - 2, true);
 }
 
-// v21: light dotted rule used only *between* Recent Books rows. A 2px-tall
-// dot every 4px reads slightly heavier than the old 1px hairline while still
-// looking thinner than the solid 1px calendar/section rules.
-inline void drawSoftRule(GfxRenderer& r, const int x, const int y, const int width) {
-  for (int i = 0; i < width; i += 4) r.fillRect(x + i, y, std::min(1, width - i), 2, true);
+// v39: single-colour checkbox used before "Recent Books". The e-ink font set
+// has no colour emoji, so draw the glyph instead of relying on U+2611 FE0F.
+inline void drawCheckMark(GfxRenderer& r, const int x, const int y, const int size) {
+  r.drawRect(x, y, size, size, true);
+  r.drawLine(x + 3, y + size / 2, x + size / 2 - 1, y + size - 4, 1, true);
+  r.drawLine(x + size / 2 - 1, y + size - 4, x + size - 3, y + 3, 1, true);
 }
 
 // Paint the whole three-band panel into [x, y, x+w, y+h].
@@ -326,7 +327,9 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   // v15: "Recent Books" text top is level with the cover top, comfortably
   // below the calendar divider, with a larger gap to the five-book list.
   const int headerH = 14;
-  r.drawText(kHeaderFont, rightX, coverY + 1, tr(STR_NSHOME_RECENT_READ), true);
+  // v39: a drawn checkbox keeps the ☑️ marker legible on 1-bit e-ink.
+  drawCheckMark(r, rightX, coverY + 3, 12);
+  r.drawText(kHeaderFont, rightX + 18, coverY + 1, tr(STR_NSHOME_RECENT_READ), true);
 
   // v12: Recent Books starts at index 1, skipping the Now Reading book so the
   // two columns never show the same title.
@@ -350,8 +353,8 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   // v16: the v15 13px gap let the descender of SMALL_FONT_ID touch the bar
   // below it. Lift every row title by 6px; lastTitleY is derived from the same
   // gap so the fifth bar still lines up exactly with the cover's bar.
-  const int titleBarGap = 19;   // row title top -> its progress bar top
-  const int headGap = 40;       // v15: larger gap under the "Recent Books" heading
+  const int titleBarGap = 30;   // v39: more air between row title and progress bar
+  const int headGap = 32;       // v39: reclaim space so five rows still fit
   const int firstTitleY = coverY + 1 + headerH + headGap;
   const int lastTitleY = coverBarY - titleBarGap;
   const int rowH2 = std::max(24, (lastTitleY - firstTitleY) / 4);
@@ -360,22 +363,25 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
     const RecentBook& b = books[recentStart + i];
     const int ry = (i == 4) ? lastTitleY : firstTitleY + i * rowH2;
     if (hits && i < 5) {
+      // v39: the row is taller now that the title/bar gap grew; extend the hit
+      // area through the progress bar so the whole visual row stays tappable.
       hits->recent[i] = {int16_t(rightX - 2), int16_t(ry - 2), int16_t(std::max(0, rightW + 4)),
-                         int16_t(std::max(0, rowH2 - 2))};
+                         int16_t(std::max(0, titleBarGap + listBarH + 2))};
       hits->recentCount = i + 1;
     }
-    drawFittedText(r, kListFont, rightX, ry, b.title, rightW);
     const int pct = loadBookProgress(b.path);
+    char pctText[8] = {};
+    int pctWidth = 0;
+    if (pct >= 0) {
+      std::snprintf(pctText, sizeof(pctText), "%d%%", pct);
+      pctWidth = r.getTextWidth(kListFont, pctText);
+    }
+    const int titleMax = std::max(24, rightW - pctWidth - 8);
+    drawFittedText(r, kListFont, rightX, ry, b.title, titleMax);
+    if (pctWidth > 0) r.drawText(kListFont, rightX + rightW - pctWidth, ry, pctText, true);
     const int barY = ry + titleBarGap;
     drawProgress(r, rightX, barY, rightW, pct, listBarH);
-    // v21: one soft rule centred in the gap between this row's progress bar
-    // and the next row's title. The last book intentionally has no divider.
-    if (i + 1 < rows) {
-      const int nextRy = (i + 1 == 4) ? lastTitleY : firstTitleY + (i + 1) * rowH2;
-      const int barBottom = barY + listBarH;
-      const int ruleY = (barBottom + nextRy) / 2 - 1;
-      drawSoftRule(r, rightX, ruleY, rightW);
-    }
+    // v39: no rule between books — the extra vertical air is the separator.
   }
 
   // ---- Long-press wallpaper picker ----

@@ -1099,6 +1099,8 @@ void SettingsActivity::buildScreen(UiScreen& screen) {
       (I18N.getLanguage() == Language::AR || I18N.getLanguage() == Language::FA || I18N.getLanguage() == Language::HE);
   syncTabListViewport(screen, props);
   settingsui::drawRows(screen, props, categoryHome);
+  // v39: card-style Settings home gets an in-row divider before the chevron.
+  if (categoryHome) settingsui::drawHomeDividers(screen, props);
 }
 
 // Top-level category home keeps the shared bar; a concrete settings category

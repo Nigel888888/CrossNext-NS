@@ -36,25 +36,54 @@ inline void homeRow(int i, freeink::ui::ListItem& item) {
 inline void styleHome(freeink::ui::ListProps& props) {
   styleRows(props);
   props.rowHeight = 78;
-  props.rowGap = 0;
+  // v39: each Settings navigation row becomes its own rounded card instead of
+  // a strip separated by hairlines.
+  props.rowGap = 8;
+  props.rowRadius = 12;
+  props.separatorPaint = freeink::ui::Paint::none();
   props.iconSize = 32;
   props.sidePadding = 18;
   props.rowPaddingY = 8;
   props.textGap = 18;
+  props.valueInset = 12;
   props.labelText.font = 1;
   props.labelText.bold = false;
   props.labelText.maxLines = 2;
   props.subtitleText.font = pixelui::uppercaseLabels ? 4 : 3;
   props.subtitleText.bold = false;
   props.subtitleText.maxLines = 2;
-  props.rowStyles.normal.borderWidth = 1;
-  if (chrome::lightHeader) {
-    props.rowHeight = 78;
-    props.iconSize = 32;
-    props.labelText.font = 1;
-    props.subtitleText.font = pixelui::uppercaseLabels ? 4 : 3;
-    props.rowPaddingY = 4;
-    props.rowStyles.normal.borderWidth = 0;
+
+  auto& normal = props.rowStyles.normal;
+  normal.background = freeink::ui::Paint::solid(freeink::ui::Color::White);
+  normal.foreground = freeink::ui::Paint::solid(freeink::ui::Color::Black);
+  normal.border = freeink::ui::Paint::solid(freeink::ui::Color::Black);
+  normal.borderWidth = 2;
+  normal.radius = props.rowRadius;
+  props.rowStyles.selected = normal;
+  props.rowStyles.focused = normal;
+  props.rowStyles.active = normal;
+  props.rowStyles.explicitlySet = true;
+  props.selectionMarker = freeink::ui::SelectionMarker::None;
+}
+
+// v39: draw the vertical divider that separates the trailing chevron from the
+// label block inside each rounded Settings card. The list still owns all hit
+// areas; this is only a post-list ink overlay like appearanceList() below.
+template <typename Screen>
+void drawHomeDividers(Screen& screen, const freeink::ui::ListProps& props) {
+  if (props.count == 0 || !props.items) return;
+  const auto band = pixelui::rowArea(screen.body(), props);
+  int y = band.y;
+  for (uint16_t i = props.topIndex; i < props.count && y < band.bottom(); ++i) {
+    const int h =
+        freeink::ui::measureListRow(screen.target(), screen.frame().assets(), band.width, props, props.items[i]).height;
+    if (y + h > band.y) {
+      const int dividerX = band.right() - 46;
+      const int dividerH = h > 28 ? h - 28 : 1;
+      screen.target().fill(freeink::ui::makeRect(dividerX, y + 14, 2, dividerH),
+                           freeink::ui::Paint::dither(freeink::ui::Color::LightGray));
+    }
+    y += h + props.rowGap;
   }
 }
 inline void styleAppearance(freeink::ui::ListProps& p) {

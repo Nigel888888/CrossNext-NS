@@ -33,6 +33,10 @@ class KOReaderSyncActivity final : public Activity, private UiAppHost {
   KOReaderSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& epubPath);
   KOReaderSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                        std::vector<bookorbit::BatchBook> recentBooks);
+  // v39: batch sync over recent books using the KOReader credential store and
+  // /syncs/progress endpoints, not the BookOrbit server profile.
+  KOReaderSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
+                       std::vector<bookorbit::BatchBook> recentBooks, bool bookOrbit);
 
   void onEnter() override;
   void onExit() override;

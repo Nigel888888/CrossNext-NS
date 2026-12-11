@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <ctime>
 #include <iterator>
+#include <vector>
 
 #include "../network/WifiSelectionActivity.h"
 #include "../reader/ReaderUtils.h"
@@ -24,7 +25,9 @@
 #include "activities/settings/BleSettingsActivity.h"
 #include "apps_local/power/FrontlightSchedule.h"
 #include "apps_local/power/PowerMenuActivity.h"
-#include "apps_local/reading/ReadingStatsSyncActivity.h"
+#include "RecentBooksStore.h"
+#include "activities/reader/KOReaderSyncActivity.h"
+#include "apps_local/bookorbit/BookOrbitBatchResults.h"
 #include "apps_local/ui/PixelMenuTheme.h"
 #include "apps_local/ui/QuickSettingsDirtyRegion.h"
 #include "apps_local/ui/Rotation.h"
@@ -371,11 +374,19 @@ void FrontlightPanelActivity::openWifiSettings() {
 }
 
 void FrontlightPanelActivity::openProgressSync() {
-  // v27: sync all books' reading progress with the KOReader sync server.
-  // ReadingStatsSyncActivity handles Wi-Fi and credentials itself; close the
-  // drop-down once it finishes so the parent page repaints underneath.
+  // v39: use the KOReader progress endpoint (/syncs/progress from
+  // KOREADER_STORE.getBaseUrl()) instead of the reading-stats cloud API, which
+  // only works with the CrossPoint server profile and rejects KOSYNC servers.
   persistLightSettings();
-  auto next = makeUniqueNoThrow<ReadingStatsSyncActivity>(renderer, mappedInput);
+  std::vector<bookorbit::BatchBook> books;
+  const auto& recents = RECENT_BOOKS.getBooks();
+  books.reserve(recents.size());
+  for (const auto& book : recents) books.push_back({book.path});
+  if (books.empty()) {
+    close();
+    return;
+  }
+  auto next = makeUniqueNoThrow<KOReaderSyncActivity>(renderer, mappedInput, std::move(books), false);
   if (!next) {
     LOG_ERR("QUICK", "OOM: progress sync");
     return;
