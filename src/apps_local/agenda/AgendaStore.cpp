@@ -188,6 +188,22 @@ std::string dateLabel(uint32_t dayOrdinal) {
   return std::string(buf);
 }
 
+uint32_t dayOrdinalFromEpoch(uint32_t epoch) { return localDayOrdinal(epoch); }
+
+std::string timeLabelFromEpoch(uint32_t epoch) {
+  const time_t t = static_cast<time_t>(epoch);
+  std::tm local{};
+  if (!localtime_r(&t, &local)) return std::string();
+  char buf[8];
+  std::snprintf(buf, sizeof(buf), "%02d:%02d", local.tm_hour, local.tm_min);
+  return std::string(buf);
+}
+
+uint32_t dayOrdinalFromCivil(int year, unsigned month, unsigned day) {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return 0;
+  return daysFromCivil(year, month, day);
+}
+
 }  // namespace agendaTime
 
 // ---- local subscription config -----------------------------------------

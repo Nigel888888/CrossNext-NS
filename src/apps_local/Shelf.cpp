@@ -12,6 +12,7 @@
 
 #include "../activities/ActivityManager.h"
 #include "../activities/home/FileBrowserActivity.h"
+#include "agenda/AgendaActivity.h"
 #include "../activities/network/CrossPointWebServerActivity.h"
 #include "../activities/plugins/PluginCatalogActivity.h"
 #include "ShelfFolderActivity.h"
@@ -33,6 +34,7 @@
 #include "toybattle/ToyBattleActivity.h"
 #include "ui/AppIconsV18.h"
 #include "ui/AppMenuIcons.h"
+#include "ui/TickTickIcon.h"
 #include "weather/WeatherActivity.h"
 #include "ui/HomeIcons.h"
 #include "ui/NavigationIcons.h"
@@ -65,6 +67,8 @@ constexpr shelf::Item kApps[] = {
     {"FLASHCARDS", &appicons_v18::Flashcards40, &FlashcardsActivity::create},
     {"WORDS", &appicons_v18::Words40, &WordsActivity::create},
     {"CALENDAR", &appicons_v18::Calendar40, &ToolsActivity::calendar},
+    // TickTick: ICS agenda plus the bidirectional Tasks tab ported from NSReaderOS.
+    {"TICKTICK", &ticktick_icon::TickTick40, &AgendaActivity::create},
     {"CLOCK", &appicons_v18::Clock40, &ToolsActivity::clock},
     {"COUNTER", &appicons_v18::Counter40, &ToolsActivity::counter},
     {"FOCUS", &appicons_v18::Focus40, &FocusActivity::create},

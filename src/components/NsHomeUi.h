@@ -192,14 +192,6 @@ inline void drawProgress(GfxRenderer& r, const int x, const int y, const int wid
   if (pct >= 0 && width > 2) r.fillRect(x + 1, y + 1, std::max(1, (width - 2) * pct / 100), height - 2, true);
 }
 
-// v39: single-colour checkbox used before "Recent Books". The e-ink font set
-// has no colour emoji, so draw the glyph instead of relying on U+2611 FE0F.
-inline void drawCheckMark(GfxRenderer& r, const int x, const int y, const int size) {
-  r.drawRect(x, y, size, size, true);
-  r.drawLine(x + 3, y + size / 2, x + size / 2 - 1, y + size - 4, 1, true);
-  r.drawLine(x + size / 2 - 1, y + size - 4, x + size - 3, y + 3, 1, true);
-}
-
 // Paint the whole three-band panel into [x, y, x+w, y+h].
 // `books` is the already-loaded recent-books vector (index 0 = current read).
 inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<RecentBook>& books,
@@ -327,9 +319,7 @@ inline void draw(GfxRenderer& r, int x, int y, int w, int h, const std::vector<R
   // v15: "Recent Books" text top is level with the cover top, comfortably
   // below the calendar divider, with a larger gap to the five-book list.
   const int headerH = 14;
-  // v39: a drawn checkbox keeps the ☑️ marker legible on 1-bit e-ink.
-  drawCheckMark(r, rightX, coverY + 3, 12);
-  r.drawText(kHeaderFont, rightX + 18, coverY + 1, tr(STR_NSHOME_RECENT_READ), true);
+  r.drawText(kHeaderFont, rightX, coverY + 1, tr(STR_NSHOME_RECENT_READ), true);
 
   // v12: Recent Books starts at index 1, skipping the Now Reading book so the
   // two columns never show the same title.

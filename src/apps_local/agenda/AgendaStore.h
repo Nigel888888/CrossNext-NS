@@ -82,4 +82,10 @@ bool parseIcsDate(const std::string& value, uint32_t& dayOrdinal, std::string& t
 uint32_t currentLocalDay();
 // Format a local day ordinal as "MM-DD" for the date pill.
 std::string dateLabel(uint32_t dayOrdinal);
+// TickTick task dates use ISO-8601 with an explicit UTC offset. Convert the
+// epoch to the device's local day, and format its local wall time as "HH:MM".
+// Same civil-date arithmetic as parseIcsDate(), exposed for the task store.
+uint32_t dayOrdinalFromEpoch(uint32_t epoch);
+std::string timeLabelFromEpoch(uint32_t epoch);
+uint32_t dayOrdinalFromCivil(int year, unsigned month, unsigned day);
 }  // namespace agendaTime

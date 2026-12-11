@@ -10,15 +10,22 @@
 #include "../../activities/Activity.h"
 #include "AgendaStore.h"
 #include "components/themes/BaseTheme.h"  // Rect
+#include "util/TickTickStore.h"
 
-// Read-only TickTick / Dida365 agenda, backed by a user-supplied ICS
-// subscription URL that lives ONLY in a local config file on the device.
-// The app never stores a credential in source, logs or the repository and
-// never writes back to the calendar.
+// Forward-declared: reused TLS session for the bidirectional task API.
+namespace freeink {
+class SecureHttpClient;
+}
+
+// TickTick / Dida365 agenda. The ICS side is read-only and backed by a
+// user-supplied subscription URL; the Tasks tab uses the TickTick Open API so
+// a task checked off on the device is written back. Both credentials live
+// ONLY in local config files on the device, never in source, logs or the repo.
 //
 //   Today    : events whose local day == today
 //   This week: events in the Monday..Sunday week containing today
 //   All      : every cached event, oldest first
+//   Tasks    : incomplete TickTick tasks, check twice to complete
 //   Detail   : one event's full text (no tabs / bar)
 //
 // Networking lives in loop() with a Phase state machine so the render task can
@@ -37,8 +44,8 @@ class AgendaActivity final : public Activity {
   void render(RenderLock&&) override;
 
  private:
-  enum class View : uint8_t { Today, Week, All, Detail };
-  enum class Phase : uint8_t { Idle, LoadPending, FetchRequested, Fetching };
+  enum class View : uint8_t { Today, Week, All, Tasks, Detail };
+  enum class Phase : uint8_t { Idle, LoadPending, FetchRequested, Fetching, FetchTasks, Completing };
 
   struct Row {
     std::string title;
@@ -49,10 +56,12 @@ class AgendaActivity final : public Activity {
 
   void loadConfig();
   void rebuildRows();
+  void rebuildTaskRows();
   void drawHeaderAndTabs();
   void drawTabs();
   void drawBottomBar();
   void drawEventList();
+  void drawTaskList();
   void drawDetail();
   void drawMessage();
 
@@ -75,6 +84,18 @@ class AgendaActivity final : public Activity {
   void beginFetch();
   bool networkShouldAbort(unsigned long started) const;
   void setSubscription();
+
+  // ---- bidirectional task API ----
+  void refreshTasks();
+  void setToken();
+  void completeSelectedTask();
+  freeink::SecureHttpClient* taskSession();
+  bool hasToken = false;
+  std::string taskToken;  // in-memory only, loaded from local SD config
+  std::vector<TickTickStore::Task> tasks;
+  int tasksSelected = 0, tasksScroll = 0;
+  std::string pendingCompletePid, pendingCompleteId;
+  std::unique_ptr<freeink::SecureHttpClient> taskSession_;
 
   View view = View::Today;
   Phase phase = Phase::Idle;
@@ -99,7 +120,7 @@ class AgendaActivity final : public Activity {
   int detailLine = 0;
   int detailPageLines = 1;
 
-  Rect tabRects[3]{};
+  Rect tabRects[4]{};
   Rect refreshButton{0, 0, 0, 0};
   Rect configButton{0, 0, 0, 0};
   Rect backButton{0, 0, 0, 0};
