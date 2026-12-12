@@ -45,6 +45,10 @@ constexpr int DETAIL_BACK_PAD = 8;
 constexpr int CARD_GAP = 10;
 constexpr int CARD_RADIUS = 8;
 constexpr unsigned long MESSAGE_MS = 5000;  // v41: result/timeout notices need time to read
+// v42: the busy popup must never outlive the operation on screen. The render
+// task draws it, so it can expire from wall clock even if the loop task is
+// still blocked inside a transport call.
+constexpr unsigned long BUSY_POPUP_MAX_MS = 9000;
 constexpr unsigned long NETWORK_DEADLINE_MS = 12000;  // v41: bound one UI-blocking network phase
 constexpr const char* UI_STATE_PATH = "/.crosspoint/agenda/ui-state.txt";
 
@@ -55,10 +59,11 @@ bool gEventsCached = false;
 // Same for the bidirectional task list: one SD read per firmware lifetime.
 std::vector<TickTickStore::Task> gTasksCache;
 bool gTasksCached = false;
-// v20b: config/state live in memory for the firmware lifetime. Re-reading two
-// small SD files on every entry was a visible part of "Agenda opens slowly".
-bool gAgendaStateLoaded = false;
-bool gAgendaConfigLoaded = false;
+// v42: config/state are intentionally NOT cached behind a process-wide flag.
+// Activity instances are recreated on every entry; a static "already loaded"
+// bit left the new instance's subscriptionUrl/taskToken/view empty, which is
+// why re-entry asked for the ICS URL again and the token appeared to vanish.
+// These files are tiny (512 B URL, 256 B token, 1 KB state), so re-read them.
 
 std::string trimCopy(const std::string& in) {
   size_t b = 0, e = in.size();
@@ -89,12 +94,10 @@ std::unique_ptr<Activity> AgendaActivity::create(GfxRenderer& r, MappedInputMana
 }
 
 void AgendaActivity::loadConfig() {
-  if (gAgendaConfigLoaded) return;
   subscriptionUrl.clear();
   hasSubscription = AgendaStore::loadUrl(subscriptionUrl);
   taskToken.clear();
   hasToken = TickTickStore::loadToken(taskToken);
-  gAgendaConfigLoaded = true;
 }
 
 freeink::SecureHttpClient* AgendaActivity::taskSession() {
@@ -121,16 +124,12 @@ void AgendaActivity::saveState() {
                 static_cast<int>(persisted), todaySelected, todayScroll, weekSelected, weekScroll, allSelected,
                 allScroll, tasksSelected, tasksScroll);
   Storage.writeFile(UI_STATE_PATH, String(buf));
-  gAgendaStateLoaded = true;  // in-memory fields now match what is on the card
 }
 
 void AgendaActivity::loadState() {
-  if (gAgendaStateLoaded) return;
   std::string text;
-  if (!Storage.readFileToString("AGENDA", UI_STATE_PATH, 1024, text)) {
-    gAgendaStateLoaded = true;
-    return;
-  }
+  if (!Storage.readFileToString("AGENDA", UI_STATE_PATH, 1024, text)) return;
+
   const auto readInt = [&text](const char* key, const int fallback) {
     const char* p = std::strstr(text.c_str(), key);
     return p ? std::atoi(p + std::strlen(key)) : fallback;
@@ -145,7 +144,6 @@ void AgendaActivity::loadState() {
   allScroll = std::max(0, readInt("allScroll=", 0));
   tasksSelected = std::max(0, readInt("tasks=", 0));
   tasksScroll = std::max(0, readInt("tasksScroll=", 0));
-  gAgendaStateLoaded = true;
 }
 
 void AgendaActivity::onEnter() {
@@ -300,7 +298,6 @@ void AgendaActivity::setSubscription() {
         }
         subscriptionUrl = url;
         hasSubscription = true;
-        gAgendaConfigLoaded = true;  // in-memory config now matches the card
         // v41: saving the URL must not immediately start a blocking sync. The
         // old auto-refresh left the screen stuck on "Syncing" with no result
         // when the network was slow; the user now taps Refresh explicitly.
@@ -329,7 +326,6 @@ void AgendaActivity::setToken() {
         }
         taskToken = token;
         hasToken = true;
-        gAgendaConfigLoaded = true;
         showMessage(tr(STR_AGENDA_TOKEN_SAVED));
       },
       tr(STR_AGENDA_TOKEN_PROMPT), std::string(), TickTickStore::MAX_TOKEN_LENGTH, InputType::Password,
@@ -489,9 +485,12 @@ void AgendaActivity::loop() {
     resetTaskWatchdogIfSubscribed();
     const unsigned long started = phaseStarted ? phaseStarted : millis();
     const auto keepAlive = [this, started]() { return networkShouldAbort(started); };
+    LOG_INF("AGENDA", "ICS sync begin urlLen=%d", (int)subscriptionUrl.size());
     std::vector<AgendaStore::Event> fetched;
     bool notModified = false;
     const int count = AgendaStore::fetch(subscriptionUrl, fetched, keepAlive, &notModified);
+    LOG_INF("AGENDA", "ICS sync end count=%d notModified=%d elapsed=%lums", count, (int)notModified,
+            millis() - started);
     (void)notModified;  // 304 already reused the cached event list; same user message
     resetTaskWatchdogIfSubscribed();
     if (count >= 0) {
@@ -516,6 +515,7 @@ void AgendaActivity::loop() {
     resetTaskWatchdogIfSubscribed();
     const unsigned long started = phaseStarted ? phaseStarted : millis();
     const auto shouldAbort = [this, started]() { return networkShouldAbort(started); };
+    LOG_INF("AGENDA", "task sync begin tokenLen=%d", (int)taskToken.size());
 
     // Replay offline completions before refreshing, so a task ticked off
     // without Wi-Fi is written back first and stays hidden afterwards.
@@ -525,6 +525,7 @@ void AgendaActivity::loop() {
 
     std::vector<TickTickStore::Task> fetched;
     const int count = TickTickStore::fetchTasks(taskSession(), taskToken, fetched, shouldAbort);
+    LOG_INF("AGENDA", "task sync end count=%d elapsed=%lums", count, millis() - started);
     resetTaskWatchdogIfSubscribed();
     if (count >= 0) {
       tasks = std::move(fetched);
@@ -899,7 +900,14 @@ void AgendaActivity::render(RenderLock&&) {
 
   if (phase != Phase::Idle) {
     drawHeaderAndTabs();
-    GUI.drawPopup(renderer, tr(STR_AGENDA_UPDATING));
+    if (phaseStarted == 0 || millis() - phaseStarted < BUSY_POPUP_MAX_MS) {
+      GUI.drawPopup(renderer, tr(STR_AGENDA_UPDATING));
+    } else {
+      const char* failure = (phase == Phase::FetchTasks || phase == Phase::Completing)
+                                ? tr(STR_AGENDA_TASK_SYNC_FAILED)
+                                : tr(STR_AGENDA_UPDATE_FAILED);
+      renderer.drawText(kAgendaFont, SIDE_PAD, listTop() + 6, failure);
+    }
     return;
   }
 

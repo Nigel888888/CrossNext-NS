@@ -234,7 +234,7 @@ bool TickTickStore::completeTask(void* session, const std::string& token, const 
   const std::string url = std::string(API_BASE) + "/project/" + pid + "/task/" + id + "/complete";
   String response;
   const int status = pluginhttp::request(asSession(session), url, "POST", "", headers, response, 4096, nullptr,
-                                         shouldAbort);
+                                         shouldAbort, /*timeoutMs=*/10000);
   return status >= 200 && status < 300;
 }
 
@@ -251,7 +251,8 @@ int TickTickStore::fetchTasks(void* session, const std::string& token, std::vect
   const std::string projectsUrl = std::string(API_BASE) + "/project";
   String projectsResponse;
   const int projectStatus = pluginhttp::request(asSession(session), projectsUrl, "GET", "", headers,
-                                                projectsResponse, MAX_RESPONSE, nullptr, shouldAbort);
+                                                projectsResponse, MAX_RESPONSE, nullptr, shouldAbort,
+                                                /*timeoutMs=*/10000);
   if (projectStatus < 200 || projectStatus >= 300) {
     LOG_ERR("TKTK", "project list failed: %d", projectStatus);
     return -1;
@@ -275,7 +276,7 @@ int TickTickStore::fetchTasks(void* session, const std::string& token, std::vect
     const std::string dataUrl = std::string(API_BASE) + "/project/" + endpointPid + "/data";
     String dataResponse;
     const int status = pluginhttp::request(asSession(session), dataUrl, "GET", "", headers, dataResponse,
-                                           MAX_RESPONSE, nullptr, shouldAbort);
+                                           MAX_RESPONSE, nullptr, shouldAbort, /*timeoutMs=*/10000);
     if (status < 200 || status >= 300) {
       LOG_ERR("TKTK", "project %.8s data http=%d", endpointPid, status);
       return;

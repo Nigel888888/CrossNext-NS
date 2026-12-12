@@ -404,7 +404,7 @@ int AgendaStore::fetch(const std::string& url, std::vector<Event>& events,
 
   String body;
   const int status = pluginhttp::request(nullptr, url, "GET", "", requestHeaders, body, MAX_ICS_RESPONSE,
-                                         &responseHeaders, shouldAbort);
+                                         &responseHeaders, shouldAbort, /*timeoutMs=*/10000);
   if (status == 304) {
     // Unchanged calendar: skip ICS parsing and the SD-card rewrite entirely.
     if (notModified) *notModified = true;

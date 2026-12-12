@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <WString.h>
 
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <utility>
@@ -87,7 +88,8 @@ void loadConfigFile(const std::string& file, Headers& out);
 // duplicates kept. shouldAbort (optional) is polled in every wait loop.
 int request(freeink::SecureHttpClient* session, const std::string& url, const std::string& method,
             const std::string& body, const Headers& headers, String& out, size_t maxResponse,
-            Headers* responseHeaders = nullptr, const std::function<bool()>& shouldAbort = nullptr);
+            Headers* responseHeaders = nullptr, const std::function<bool()>& shouldAbort = nullptr,
+            uint32_t timeoutMs = 30000);
 
 // Same request, body streamed to a file on SD instead of DRAM.
 int requestToFile(freeink::SecureHttpClient* session, const std::string& url, const std::string& method,
