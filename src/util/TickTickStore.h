@@ -36,7 +36,9 @@ class TickTickStore {
   };
 
   static constexpr size_t MAX_TOKEN_LENGTH = 256;
-  static constexpr size_t MAX_RESPONSE = 512 * 1024;
+  // 300 tasks at ~200 B each stay well below 128 KB; keeping the cap small
+  // avoids a large contiguous allocation on the entry path and in fetch().
+  static constexpr size_t MAX_RESPONSE = 128 * 1024;
   static constexpr size_t MAX_TASKS = 300;
   static constexpr const char* API_BASE = "https://api.ticktick.com/open/v1";
 

@@ -99,6 +99,7 @@ class AgendaActivity final : public Activity {
 
   View view = View::Today;
   Phase phase = Phase::Idle;
+  unsigned long phaseStarted = 0;  // hard deadline for whatever network phase is active
   int selected = 0;
   int scrollTop = 0;
   int todaySelected = 0, todayScroll = 0;

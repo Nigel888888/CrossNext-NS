@@ -44,8 +44,8 @@ constexpr int DETAIL_BACK_H = 36;
 constexpr int DETAIL_BACK_PAD = 8;
 constexpr int CARD_GAP = 10;
 constexpr int CARD_RADIUS = 8;
-constexpr unsigned long MESSAGE_MS = 3000;
-constexpr unsigned long NETWORK_DEADLINE_MS = 20000;  // v20: fail fast instead of holding the loop for a minute
+constexpr unsigned long MESSAGE_MS = 5000;  // v41: result/timeout notices need time to read
+constexpr unsigned long NETWORK_DEADLINE_MS = 12000;  // v41: bound one UI-blocking network phase
 constexpr const char* UI_STATE_PATH = "/.crosspoint/agenda/ui-state.txt";
 
 // Process-wide cache: the event index is small but re-reading it on every
@@ -159,14 +159,10 @@ void AgendaActivity::onEnter() {
   loadState();
   loadConfig();
   events = gEventsCache;
-  if (!gTasksCached) {
-    TickTickStore::loadTasks(gTasksCache);
-    gTasksCached = true;
-  }
   tasks = gTasksCache;
-  // Defer the first SD read + JSON parse off the entry path. onEnter() runs on
-  // the main task while the shell is still painting; blocking here made the
-  // app feel slow to open. The cache load happens in loop() one frame later.
+  // v41: defer BOTH SD cache loads off the entry path. The previous synchronous
+  // TickTickStore::loadTasks() could ask for a 512 KB contiguous buffer while
+  // the shell was still painting, which is what made entry feel frozen.
   if (!gEventsCached) {
     phase = Phase::LoadPending;
     requestUpdate();
@@ -268,6 +264,7 @@ void AgendaActivity::refresh() {
 
 void AgendaActivity::beginFetch() {
   phase = Phase::FetchRequested;
+  phaseStarted = millis();
   requestUpdate();
 }
 
@@ -304,10 +301,10 @@ void AgendaActivity::setSubscription() {
         subscriptionUrl = url;
         hasSubscription = true;
         gAgendaConfigLoaded = true;  // in-memory config now matches the card
+        // v41: saving the URL must not immediately start a blocking sync. The
+        // old auto-refresh left the screen stuck on "Syncing" with no result
+        // when the network was slow; the user now taps Refresh explicitly.
         showMessage(tr(STR_AGENDA_URL_SAVED));
-        // Prove the subscription works immediately instead of returning to a
-        // passive list; this also makes success obvious to the user.
-        refresh();
       },
       tr(STR_AGENDA_URL_PROMPT), std::string(), AgendaStore::MAX_URL_LENGTH, InputType::Url,
       /*backKeyConfirms=*/false);
@@ -351,6 +348,7 @@ void AgendaActivity::refreshTasks() {
           const auto* wifiResult = std::get_if<WifiResult>(&result.data);
           if (!result.isCancelled && wifiResult && wifiResult->connected) {
             phase = Phase::FetchTasks;
+            phaseStarted = millis();
             requestUpdate();
           }
         },
@@ -358,6 +356,7 @@ void AgendaActivity::refreshTasks() {
     return;
   }
   phase = Phase::FetchTasks;
+  phaseStarted = millis();
   requestUpdate();
 }
 
@@ -384,6 +383,7 @@ void AgendaActivity::completeSelectedTask() {
   pendingCompletePid = pid;
   pendingCompleteId = id;
   phase = Phase::Completing;
+  phaseStarted = millis();
   requestUpdate();
 }
 
@@ -460,6 +460,11 @@ void AgendaActivity::loop() {
     AgendaStore::loadEvents(gEventsCache);
     gEventsCached = true;
     events = gEventsCache;
+    if (!gTasksCached) {
+      TickTickStore::loadTasks(gTasksCache);
+      gTasksCached = true;
+    }
+    tasks = gTasksCache;
     todayOrdinal = agendaTime::currentLocalDay();
     if (view == View::Today) { selected = todaySelected; scrollTop = todayScroll; }
     else if (view == View::Week) { selected = weekSelected; scrollTop = weekScroll; }
@@ -482,7 +487,7 @@ void AgendaActivity::loop() {
 
   if (phase == Phase::Fetching) {
     resetTaskWatchdogIfSubscribed();
-    const unsigned long started = millis();
+    const unsigned long started = phaseStarted ? phaseStarted : millis();
     const auto keepAlive = [this, started]() { return networkShouldAbort(started); };
     std::vector<AgendaStore::Event> fetched;
     bool notModified = false;
@@ -509,7 +514,7 @@ void AgendaActivity::loop() {
 
   if (phase == Phase::FetchTasks) {
     resetTaskWatchdogIfSubscribed();
-    const unsigned long started = millis();
+    const unsigned long started = phaseStarted ? phaseStarted : millis();
     const auto shouldAbort = [this, started]() { return networkShouldAbort(started); };
 
     // Replay offline completions before refreshing, so a task ticked off
@@ -541,7 +546,7 @@ void AgendaActivity::loop() {
 
   if (phase == Phase::Completing) {
     resetTaskWatchdogIfSubscribed();
-    const unsigned long started = millis();
+    const unsigned long started = phaseStarted ? phaseStarted : millis();
     const auto shouldAbort = [this, started]() { return networkShouldAbort(started); };
     const bool ok = TickTickStore::completeTask(taskSession(), taskToken, pendingCompletePid,
                                                 pendingCompleteId, shouldAbort);
