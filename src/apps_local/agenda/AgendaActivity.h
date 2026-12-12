@@ -45,7 +45,10 @@ class AgendaActivity final : public Activity {
 
  private:
   enum class View : uint8_t { Today, Week, All, Tasks, Detail };
-  enum class Phase : uint8_t { Idle, LoadPending, FetchRequested, Fetching, FetchTasks, Completing };
+  // v43: no LoadPending. Entry re-reads only the tiny URL/token files so the
+  // labels stay correct; large caches and the network are touched only by an
+  // explicit sync action, so startup cannot block on them.
+  enum class Phase : uint8_t { Idle, FetchRequested, Fetching, FetchTasks, Completing };
 
   struct Row {
     std::string title;

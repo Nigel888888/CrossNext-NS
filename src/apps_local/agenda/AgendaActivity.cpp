@@ -45,10 +45,8 @@ constexpr int DETAIL_BACK_PAD = 8;
 constexpr int CARD_GAP = 10;
 constexpr int CARD_RADIUS = 8;
 constexpr unsigned long MESSAGE_MS = 5000;  // v41: result/timeout notices need time to read
-// v42: the busy popup must never outlive the operation on screen. The render
-// task draws it, so it can expire from wall clock even if the loop task is
-// still blocked inside a transport call.
-constexpr unsigned long BUSY_POPUP_MAX_MS = 9000;
+// v43: no full-screen busy popup. Sync state is a single non-modal status
+// line, so the task list stays visible and the screen never looks frozen.
 constexpr unsigned long NETWORK_DEADLINE_MS = 12000;  // v41: bound one UI-blocking network phase
 constexpr const char* UI_STATE_PATH = "/.crosspoint/agenda/ui-state.txt";
 
@@ -127,6 +125,12 @@ void AgendaActivity::saveState() {
 }
 
 void AgendaActivity::loadState() {
+  // UI cursor state is process-scoped, unlike credentials: load the tiny file
+  // once per process and never on re-entry, where an SD stall would delay the
+  // first frame. Tabs still persist across power cycles via saveState().
+  static bool stateLoaded = false;
+  if (stateLoaded) return;
+  stateLoaded = true;
   std::string text;
   if (!Storage.readFileToString("AGENDA", UI_STATE_PATH, 1024, text)) return;
 
@@ -148,7 +152,11 @@ void AgendaActivity::loadState() {
 
 void AgendaActivity::onEnter() {
   Activity::onEnter();
+  // v43: entry reads only two tiny config files (<=512 B URL, <=256 B token)
+  // so the labels are correct. It never touches the large task/event cache or
+  // the network; an explicit Refresh / Sync tasks tap is the only slow path.
   phase = Phase::Idle;
+  phaseStarted = 0;
   message.clear();
   messageUntil = 0;
   armedIndex = -1;
@@ -158,14 +166,6 @@ void AgendaActivity::onEnter() {
   loadConfig();
   events = gEventsCache;
   tasks = gTasksCache;
-  // v41: defer BOTH SD cache loads off the entry path. The previous synchronous
-  // TickTickStore::loadTasks() could ask for a 512 KB contiguous buffer while
-  // the shell was still painting, which is what made entry feel frozen.
-  if (!gEventsCached) {
-    phase = Phase::LoadPending;
-    requestUpdate();
-    return;
-  }
   todayOrdinal = agendaTime::currentLocalDay();
   if (view == View::Today) { selected = todaySelected; scrollTop = todayScroll; }
   else if (view == View::Week) { selected = weekSelected; scrollTop = weekScroll; }
@@ -243,6 +243,8 @@ bool AgendaActivity::networkShouldAbort(const unsigned long started) const {
 }
 
 void AgendaActivity::refresh() {
+  // v43: credentials are loaded only here, on an explicit user action.
+  loadConfig();
   if (!hasSubscription || subscriptionUrl.empty()) {
     showMessage(tr(STR_AGENDA_NO_SUBSCRIPTION));
     return;
@@ -333,6 +335,8 @@ void AgendaActivity::setToken() {
 }
 
 void AgendaActivity::refreshTasks() {
+  // v43: token is read from SD only when the user taps Sync tasks.
+  loadConfig();
   if (!hasToken || taskToken.empty()) {
     showMessage(tr(STR_AGENDA_TOKEN_MISSING));
     return;
@@ -358,6 +362,9 @@ void AgendaActivity::refreshTasks() {
 
 void AgendaActivity::completeSelectedTask() {
   if (view != View::Tasks || selected < 0 || selected >= static_cast<int>(tasks.size())) return;
+  // v43: entry is I/O-free, so refresh the token on this explicit tap before
+  // deciding between immediate write-back and the offline queue.
+  loadConfig();
   const TickTickStore::Task& t = tasks[selected];
   const std::string pid = t.pid;
   const std::string id = t.id;
@@ -450,29 +457,9 @@ void AgendaActivity::loop() {
     requestUpdate();
   }
 
-  if (phase == Phase::LoadPending) {
-    // Deferred first cache load: the shell has already painted by now, so a
-    // slow SD read no longer delays opening the app.
-    AgendaStore::loadEvents(gEventsCache);
-    gEventsCached = true;
-    events = gEventsCache;
-    if (!gTasksCached) {
-      TickTickStore::loadTasks(gTasksCache);
-      gTasksCached = true;
-    }
-    tasks = gTasksCache;
-    todayOrdinal = agendaTime::currentLocalDay();
-    if (view == View::Today) { selected = todaySelected; scrollTop = todayScroll; }
-    else if (view == View::Week) { selected = weekSelected; scrollTop = weekScroll; }
-    else if (view == View::Tasks) { selected = tasksSelected; scrollTop = tasksScroll; }
-    else { selected = allSelected; scrollTop = allScroll; }
-    rebuildRows();
-    if (selected >= static_cast<int>(rows.size()))
-      selected = rows.empty() ? 0 : static_cast<int>(rows.size()) - 1;
-    phase = Phase::Idle;
-    requestUpdate();
-    return;
-  }
+  // v43: no entry-time cache phase. Cached events/tasks are either already in
+  // memory from a previous explicit sync or simply empty. A tap on Refresh /
+  // Sync tasks is the only path that touches SD for credentials or the network.
 
   if (phase == Phase::FetchRequested) {
     // Let the render task paint the busy state before blocking on the network.
@@ -898,21 +885,21 @@ void AgendaActivity::drawMessage() {
 void AgendaActivity::render(RenderLock&&) {
   renderer.clearScreen();
 
-  if (phase != Phase::Idle) {
-    drawHeaderAndTabs();
-    if (phaseStarted == 0 || millis() - phaseStarted < BUSY_POPUP_MAX_MS) {
-      GUI.drawPopup(renderer, tr(STR_AGENDA_UPDATING));
-    } else {
-      const char* failure = (phase == Phase::FetchTasks || phase == Phase::Completing)
-                                ? tr(STR_AGENDA_TASK_SYNC_FAILED)
-                                : tr(STR_AGENDA_UPDATE_FAILED);
-      renderer.drawText(kAgendaFont, SIDE_PAD, listTop() + 6, failure);
-    }
-    return;
-  }
-
+  // v43: always paint the real screen first. A sync in progress is only a
+  // one-line status under the tabs; it never replaces the whole UI with a
+  // modal popup, so entering the app can no longer look like a hang.
   if (view == View::Detail) drawDetail();
   else if (view == View::Tasks) drawTaskList();
   else drawEventList();
-  drawMessage();
+
+  if (phase != Phase::Idle) {
+    const auto& metrics = UITheme::getInstance().getMetrics();
+    const int lineH = renderer.getLineHeight(kAgendaFont);
+    const int statusY = metrics.topPadding + metrics.headerHeight + TAB_TOP + TAB_H + 6;
+    const int width = renderer.getScreenWidth() - 2 * SIDE_PAD;
+    renderer.fillRect(SIDE_PAD, statusY - 2, width, lineH + 4, true);
+    renderer.drawText(kAgendaFont, SIDE_PAD + 6, statusY, tr(STR_AGENDA_UPDATING), false);
+  } else {
+    drawMessage();
+  }
 }
