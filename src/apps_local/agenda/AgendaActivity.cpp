@@ -48,6 +48,9 @@ constexpr unsigned long MESSAGE_MS = 5000;  // v41: result/timeout notices need 
 // v43: no full-screen busy popup. Sync state is a single non-modal status
 // line, so the task list stays visible and the screen never looks frozen.
 constexpr unsigned long NETWORK_DEADLINE_MS = 12000;  // v41: bound one UI-blocking network phase
+// v44: a build tag drawn on-screen so a photo of the device proves which
+// firmware actually booted. Bump it on every diagnostic delivery.
+constexpr const char* kBuildTag = "v44";
 constexpr const char* UI_STATE_PATH = "/.crosspoint/agenda/ui-state.txt";
 
 // Process-wide cache: the event index is small but re-reading it on every
@@ -750,9 +753,12 @@ void AgendaActivity::drawCardRow(const Rect& r, const Row& row, bool selectedRow
 
 void AgendaActivity::drawHeaderAndTabs() {
   const auto& metrics = UITheme::getInstance().getMetrics();
+  std::string title = tr(STR_AGENDA_TITLE);
+  title += " ";
+  title += kBuildTag;  // v44: on-screen proof of the running build
   GUI.drawHeader(renderer, Rect{SIDE_PAD, metrics.topPadding, renderer.getScreenWidth() - 2 * SIDE_PAD,
                                 metrics.headerHeight},
-                 tr(STR_AGENDA_TITLE));
+                 title.c_str());
 }
 
 void AgendaActivity::drawTabs() {
@@ -892,12 +898,26 @@ void AgendaActivity::render(RenderLock&&) {
   else if (view == View::Tasks) drawTaskList();
   else drawEventList();
 
+  // v44: a diagnostic strip drawn on EVERY frame, independent of phase. It
+  // exposes exactly which state the activity is in, so a stuck screen can be
+  // diagnosed from a single photograph instead of a serial log.
+  {
+    const auto& metrics = UITheme::getInstance().getMetrics();
+    const int lineH = renderer.getLineHeight(kAgendaFont);
+    const int diagY = metrics.topPadding + metrics.headerHeight + TAB_TOP + TAB_H + 6;
+    const int width = renderer.getScreenWidth() - 2 * SIDE_PAD;
+    char diag[96];
+    std::snprintf(diag, sizeof(diag), "%s  ph=%d sub=%d tok=%d ev=%d tk=%d",
+                  kBuildTag, static_cast<int>(phase), hasSubscription ? 1 : 0, hasToken ? 1 : 0,
+                  static_cast<int>(events.size()), static_cast<int>(tasks.size()));
+    renderer.fillRect(SIDE_PAD, diagY - 2, width, lineH + 4, true);
+    renderer.drawText(kAgendaFont, SIDE_PAD + 6, diagY, diag, false);
+  }
+
   if (phase != Phase::Idle) {
     const auto& metrics = UITheme::getInstance().getMetrics();
     const int lineH = renderer.getLineHeight(kAgendaFont);
-    const int statusY = metrics.topPadding + metrics.headerHeight + TAB_TOP + TAB_H + 6;
-    const int width = renderer.getScreenWidth() - 2 * SIDE_PAD;
-    renderer.fillRect(SIDE_PAD, statusY - 2, width, lineH + 4, true);
+    const int statusY = metrics.topPadding + metrics.headerHeight + TAB_TOP + TAB_H + 6 + lineH + 6;
     renderer.drawText(kAgendaFont, SIDE_PAD + 6, statusY, tr(STR_AGENDA_UPDATING), false);
   } else {
     drawMessage();
