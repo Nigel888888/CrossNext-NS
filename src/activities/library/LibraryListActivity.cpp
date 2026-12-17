@@ -493,6 +493,11 @@ int LibraryListActivity::storeIndexFor(int entry) const {
     if (entry < 0 || entry >= filteredCount || !filtered) return -1;
     return (filtered[entry] & 0x8000) ? filtered[entry] & 0x7fff : -1;
   }
+  // v46: in the recent landing grid every row is a library-index position
+  // (see bookRowCount()). Resolving it as a RECENT_BOOKS pin would hide the
+  // rest of the card and walk past the short recent list, so take the index
+  // path for all of them.
+  if (isRecentSort(sortOrder)) return -1;
   const int pinned = pinnedCount();
   if (!pinned || entry < 0) return -1;
   const int fullCount = pinned;
@@ -1272,7 +1277,13 @@ fui::TabIndicator LibraryListActivity::tabIndicator(const int) const { return fu
 
 int LibraryListActivity::bookRowCount() const {
   if (resultMapped()) return int(filteredCount);
-  if (isRecentSort(sortOrder)) return pinnedCount();
+  // v46: the X4 Pro custom build locks the Library landing onto the recent
+  // 3x3 cover grid, and DateAddedDesc is classified as a recent sort. Counting
+  // pinnedCount() here meant the shelf only showed RECENT_BOOKS (recently
+  // opened) -- after an SD reset that is one or two books even though the
+  // library index holds every book on the card. Count the whole index instead;
+  // storeIndexFor() is updated in step so these rows resolve through the index.
+  if (isRecentSort(sortOrder)) return index.isOpen() ? static_cast<int>(index.bookCount()) : pinnedCount();
   return static_cast<int>(index.bookCount());
 }
 
@@ -1406,7 +1417,9 @@ void LibraryListActivity::applyFilter() {
 
   const std::string needle = library::fold(query);
   const int total = static_cast<int>(index.bookCount());
-  const int capacity = isRecentSort(sortOrder) ? pinnedTotal : total;
+  // v46: search/filter over the full index, matching the recent grid's new
+  // full-card contents.
+  const int capacity = total;
   if (capacity <= 0) return;
 
   auto matches = makeUniqueNoThrow<uint16_t[]>(static_cast<size_t>(capacity));
@@ -1488,48 +1501,12 @@ void LibraryListActivity::applyFilter() {
       matches[matchCount++] = static_cast<uint16_t>(row);
     filterFailed |= index.ioFailed();
   };
-  if (isRecentSort(sortOrder)) {
-    const auto& books = RECENT_BOOKS.getBooks();
-    for (int position = 0; position < pinnedTotal && !filterFailed; ++position) {
-      const int at = isDescending(sortOrder) ? position : pinnedTotal - 1 - position;
-      if (at >= int(books.size())) {
-        filterFailed = true;
-        break;
-      }
-      const auto& book = books[at];
-      if (!libraryui::acceptsFormat(book.path, SETTINGS.libraryFileTypes)) continue;
-      if (finished) {
-        bool complete = false;
-        if (!finished->contains(book.path, complete)) {
-          filterFailed = true;
-          break;
-        }
-        if (complete) continue;
-      }
-      if (facetFilter.active()) {
-        const auto ascending = pinnedAscRows[at];
-        library::ClixRecord record{};
-        if (ascending == 0xffff) continue;
-        const auto ordinal = index.ordinalForRow(library::SortOrder::RecentAsc, ascending);
-        if (ordinal == 0xffff || !index.readRecord(ordinal, record)) {
-          filterFailed = true;
-          break;
-        }
-        if (!facetFilter.matches(index, record, author)) {
-          filterFailed |= index.ioFailed();
-          continue;
-        }
-      }
-      if (!library::matchesQuery(library::fold(book.title), needle) &&
-          !library::matchesQuery(library::fold(book.author), needle))
-        continue;
-      matches[matchCount++] = uint16_t(0x8000 | at);
-    }
-  } else
-    for (int position = 0; position < total && !filterFailed; ++position) {
-      if ((position & 63) == 0) delay(1);
-      accept(position);
-    }
+  // v46: the recent grid now shows every indexed book, so search the whole
+  // index here too (the old branch searched only the short RECENT_BOOKS list).
+  for (int position = 0; position < total && !filterFailed; ++position) {
+    if ((position & 63) == 0) delay(1);
+    accept(position);
+  }
   if (filterFailed) {
     LOG_ERR("LIB", "cannot read filter result");
     return;
