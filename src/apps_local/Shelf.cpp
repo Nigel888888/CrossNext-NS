@@ -59,9 +59,6 @@
 
 #include "habits/HabitsActivity.h"
 
-// Audio app: music + podcast content manager (single fused app).
-#include "audio/AudioActivity.h"
-
 #include "quotes/QuotesActivity.h"
 
 #include "study/StudyActivity.h"
@@ -163,12 +160,9 @@ constexpr shelf::Item kApps[] = {
 
      }},
 
-    // Habit check-in counter + fused Audio (music + podcast) app.
-    // TickTick removed per user feedback (unusable on this device).
+    // InkApp native port: habit check-in counter.
 
     {"HABITS", &appicons::Habits40, &HabitsActivity::create},
-
-    {"AUDIO", &appicons_v18::Notes40, &AudioActivity::create},
 
 };
 
@@ -853,8 +847,6 @@ const char* label(const char* stableTitle) {
   if (std::strcmp(stableTitle, "NOTES") == 0) return tr(STR_UI_NOTES_E69FC1);
 
   if (std::strcmp(stableTitle, "HABITS") == 0) return tr(STR_UI_HABITS_630758);
-
-  if (std::strcmp(stableTitle, "AUDIO") == 0) return "Audio";
 
   if (std::strcmp(stableTitle, "BROWSE FILES") == 0) return tr(STR_BROWSE_FILES);
 
