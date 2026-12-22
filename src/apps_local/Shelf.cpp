@@ -165,7 +165,7 @@ constexpr shelf::Item kApps[] = {
 
     {"HABITS", &appicons::Habits40, &HabitsActivity::create},
 
-    {"AGENDA", &appicons_v18::Agenda40, &AgendaActivity::create},
+    {"TICKTICK", &appicons_v18::Agenda40, &AgendaActivity::create},
 
 };
 
@@ -850,7 +850,7 @@ const char* label(const char* stableTitle) {
   if (std::strcmp(stableTitle, "NOTES") == 0) return tr(STR_UI_NOTES_E69FC1);
 
   if (std::strcmp(stableTitle, "HABITS") == 0) return tr(STR_UI_HABITS_630758);
-  if (std::strcmp(stableTitle, "AGENDA") == 0) return tr(STR_AGENDA_TITLE);
+  if (std::strcmp(stableTitle, "TICKTICK") == 0) return tr(STR_AGENDA_TITLE);
 
   if (std::strcmp(stableTitle, "BROWSE FILES") == 0) return tr(STR_BROWSE_FILES);
 
