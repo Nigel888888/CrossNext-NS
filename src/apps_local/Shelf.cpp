@@ -59,11 +59,8 @@
 
 #include "habits/HabitsActivity.h"
 
-// InkApp native ports: DeepSeek balance, course schedule, train board, white RSS.
-#include "inkapps/DeepSeekActivity.h"
-#include "inkapps/ScheduleActivity.h"
-#include "inkapps/TrainActivity.h"
-#include "inkapps/RssActivity.h"
+// Audio app: music + podcast content manager (single fused app).
+#include "audio/AudioActivity.h"
 
 #include "quotes/QuotesActivity.h"
 
@@ -166,18 +163,12 @@ constexpr shelf::Item kApps[] = {
 
      }},
 
-    // InkApp native ports: habit check-in counter + four new apps.
+    // Habit check-in counter + fused Audio (music + podcast) app.
     // TickTick removed per user feedback (unusable on this device).
 
     {"HABITS", &appicons::Habits40, &HabitsActivity::create},
 
-    {"DEEPSEEK", &appicons_v18::Clock40, &DeepSeekActivity::create},
-
-    {"SCHEDULE", &appicons_v18::Calendar40, &ScheduleActivity::create},
-
-    {"TRAIN", &appicons_v18::BrowseFiles40, &TrainActivity::create},
-
-    {"WHITE RSS", &appicons_v18::Notes40, &RssActivity::create},
+    {"AUDIO", &appicons_v18::Notes40, &AudioActivity::create},
 
 };
 
@@ -863,10 +854,7 @@ const char* label(const char* stableTitle) {
 
   if (std::strcmp(stableTitle, "HABITS") == 0) return tr(STR_UI_HABITS_630758);
 
-  if (std::strcmp(stableTitle, "DEEPSEEK") == 0) return "DeepSeek 用量";
-  if (std::strcmp(stableTitle, "SCHEDULE") == 0) return "课表";
-  if (std::strcmp(stableTitle, "TRAIN") == 0) return "火车来啦";
-  if (std::strcmp(stableTitle, "WHITE RSS") == 0) return "白页RSS";
+  if (std::strcmp(stableTitle, "AUDIO") == 0) return "Audio";
 
   if (std::strcmp(stableTitle, "BROWSE FILES") == 0) return tr(STR_BROWSE_FILES);
 
