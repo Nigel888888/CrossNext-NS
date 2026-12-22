@@ -49,7 +49,7 @@ inline constexpr const char* kItemKeys[] = {
     "READING QUEST", "PET",       "HABITS",   "TO DO LIST",  "NOTES",     "POMODORO",     "WALLPAPERS", "QUOTES",
     "FLASHCARDS",    "WORDS",     "CALENDAR", "TICKTICK",    "CLOCK",     "COUNTER",      "FOCUS",
     "CALCULATOR",    "BROWSE FILES", "FILE TRANSFER", "PLUGINS", "WEATHER",
-    "DEEPSEEK",      "SCHEDULE",     "TRAIN",        "WHITE RSS"};
+    "AUDIO"};
 inline constexpr int kItemCount = sizeof(kItemKeys) / sizeof(kItemKeys[0]);
 inline constexpr uint8_t kNoItem = kItemCount;
 constexpr bool sameKey(const char* a, const char* b) {
