@@ -38,7 +38,10 @@
 namespace {
 // Metalio: B/W sleep images use the full 0xF7 waveform instead of HALF (two
 // 0xFC partials), matching the clean pass before absolute gray below.
-#if FREEINK_DEVICE_METALIO_EINK4
+// Full refresh on entering sleep so the lock-screen wallpaper is drawn cleanly
+// (clears ghosting from the previous screen). Applies to X4 Pro and Metalio;
+// other boards keep the single-pass HALF waveform.
+#if FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_X4PRO
 constexpr auto kSleepClean = HalDisplay::FULL_REFRESH;
 #else
 constexpr auto kSleepClean = HalDisplay::HALF_REFRESH;
