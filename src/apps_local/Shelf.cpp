@@ -57,6 +57,9 @@
 
 #include "pomodoro/PomodoroActivity.h"
 
+#include "habits/HabitsActivity.h"
+#include "agenda/AgendaActivity.h"
+
 #include "quotes/QuotesActivity.h"
 
 #include "study/StudyActivity.h"
@@ -157,6 +160,12 @@ constexpr shelf::Item kApps[] = {
        return std::make_unique<PluginCatalogActivity>(r, i, false, PluginCatalogActivity::Origin::Home);
 
      }},
+
+    // InkApp native ports: habit check-in counter + TickTick/Dida365 to-do.
+
+    {"HABITS", &appicons::Habits40, &HabitsActivity::create},
+
+    {"AGENDA", &appicons_v18::Agenda40, &AgendaActivity::create},
 
 };
 
@@ -841,6 +850,7 @@ const char* label(const char* stableTitle) {
   if (std::strcmp(stableTitle, "NOTES") == 0) return tr(STR_UI_NOTES_E69FC1);
 
   if (std::strcmp(stableTitle, "HABITS") == 0) return tr(STR_UI_HABITS_630758);
+  if (std::strcmp(stableTitle, "AGENDA") == 0) return tr(STR_AGENDA_TITLE);
 
   if (std::strcmp(stableTitle, "BROWSE FILES") == 0) return tr(STR_BROWSE_FILES);
 
