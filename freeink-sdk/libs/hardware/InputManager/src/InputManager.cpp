@@ -2037,6 +2037,15 @@ void InputManager::beginGt911() {
   }
 
   touchDataEnabled = (gt911Addr != 0);
+  // Capture INT edges even while the main loop is blocked in an E-ink render.
+  // X4 Pro wires GT911 INT active-high (irqActiveLow=false); a new contact
+  // raises INT until the host clears 0x814E. Detach first to avoid a duplicate
+  // handler when beginGt911() runs again after sleep/wake.
+  if (touchDataEnabled && t.irq >= 0) {
+    detachInterrupt(digitalPinToInterrupt(t.irq));
+    pinMode(t.irq, INPUT_PULLUP);
+    attachInterrupt(digitalPinToInterrupt(t.irq), gt911TouchInterrupt, RISING);
+  }
 #ifdef TOUCH_PROBE_DEBUG
   touchDebugPrintf(
       "[touch] GT911 probe: addr=0x%02X enabled=%d (sda=%d scl=%d "
@@ -2070,6 +2079,12 @@ void InputManager::gt911ClearStatus() {
   Wire.write(static_cast<uint8_t>(0x00));
   Wire.endTransmission();
 }
+
+volatile unsigned long InputManager::gt911LastIntMs = 0;
+
+void IRAM_ATTR InputManager::gt911TouchInterrupt() { gt911LastIntMs = millis(); }
+
+unsigned long InputManager::lastTouchIntMs() const { return gt911LastIntMs; }
 
 #if FREEINK_DEVICE_MURPHY_M4
 // The M4 uses the ESP-IDF I2C master driver on controller 1. Keeping this bus
