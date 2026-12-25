@@ -97,20 +97,9 @@ class EpubReaderActivity final : public ReaderActivity {
   unsigned long pageTurnDuration = 0UL;
   int8_t pendingManualTurn = 0;
   bool pendingManualTurnTouch = false;
-  // Screen double-tap -> sentence selection (Clip / AI explain). The first tap
-  // is held briefly so a second tap can cancel the page turn instead of turning.
-  unsigned long firstTapAt = 0UL;
-  int firstTapX = 0;
-  int firstTapY = 0;
-  bool firstTapPending = false;
-  int8_t firstTapDirection = 0;
-  // Accepting a nearby second tap and releasing the held page turn MUST share
-  // the same deadline. v38 widened only the second-tap ceiling (1400ms) while
-  // the release timeout stayed at 550ms, so on a slow E-ink frame the turn
-  // fired before the second tap arrived. 900ms / 100px balances a reliable
-  // double tap against single-tap page-turn latency.
-  static constexpr unsigned long DOUBLE_TAP_WINDOW_MS = 900;
-  static constexpr int DOUBLE_TAP_SLOP_PX = 100;
+  // Screen tap turns the page immediately; long press (500ms) opens the word
+  // selection screen, where dragging extends the range to a sentence and the
+  // action window switches from word lookup to sentence actions.
   bool pendingPercentJump = false;
   float pendingSpineProgress = 0.0f;
   bool pendingScreenshot = false;
