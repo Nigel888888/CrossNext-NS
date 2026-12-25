@@ -245,6 +245,8 @@ bool HalGPIO::wasTouchLongPress(float& nx, float& ny) const {
   return inputMgr.wasTouchLongPress(nx, ny);
 }
 
+unsigned long HalGPIO::lastTouchIntMs() const { return inputMgr.lastTouchIntMs(); }
+
 void HalGPIO::suppressTouchContact() {
 #if CROSSPOINT_DEV_SERIAL_BRIDGE
   devinput::suppressContact();
