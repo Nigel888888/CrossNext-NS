@@ -393,8 +393,6 @@ void EpubReaderActivity::openReaderMenu() {
   ensureCompletionStatus();
   releasePageReuse();
   pendingManualTurn = 0;
-  firstTapPending = false;
-  firstTapAt = 0;
   if (usesToolbarMenu()) {
     // Reached from a child activity's result handler (footnotes, bookmarks,
     // go-to-percent... cancelled back to the menu), so the framebuffer holds
@@ -823,65 +821,12 @@ void EpubReaderActivity::loop() {
   auto touch =
       ReaderUtils::detectTouchPageTurn(renderer, mappedInput, ReaderUtils::isRtlBookLanguage(epub->getLanguage()));
 
-  // Screen double-tap -> sentence selection (Clip / AI explain). Long-press
-  // handles single-word lookup instead: a word is a small target, so holding
-  // on it is more reliable, while any tap inside a sentence can select it.
-  // A screen tap that would turn the page is held for DOUBLE_TAP_WINDOW_MS;
-  // a second nearby tap cancels the turn and opens sentence selection there.
-  // Physical/button turns and swipes are untouched.
-  if (!atEndOfBook && SETTINGS.touchReaderControls && touch.tapped) {
-    const unsigned long now = millis();
-    const bool nearby = firstTapPending && std::abs(touch.tapX - firstTapX) <= DOUBLE_TAP_SLOP_PX &&
-                        std::abs(touch.tapY - firstTapY) <= DOUBLE_TAP_SLOP_PX;
-    // Both acceptance and the release timeout below use DOUBLE_TAP_WINDOW_MS.
-    // v38 widened only this branch to 1400ms while the release stayed at 550ms,
-    // so a slow E-ink frame could turn the page before the second tap arrived.
-    if (nearby && (now - firstTapAt) <= DOUBLE_TAP_WINDOW_MS) {
-      // Double tap: cancel the pending page turn and select the sentence.
-      firstTapPending = false;
-      firstTapAt = 0;
-      touch.prev = touch.next = false;
-      startClipSelection(touch.tapX, touch.tapY, ClipSelectionActivity::Mode::Clip,
-                         ClipSelectionActivity::Intent::Sentence);
-      return;
-    }
-    // Start (or restart) the single-tap window; hold the turn until it expires.
-    firstTapPending = true;
-    firstTapAt = now;
-    firstTapX = touch.tapX;
-    firstTapY = touch.tapY;
-    firstTapDirection = touch.prev ? -1 : (touch.next ? 1 : 0);
-    touch.prev = touch.next = false;
-  } else if (firstTapPending) {
-    const unsigned long now = millis();
-    if (touch.prev || touch.next) {
-      // A swipe arrived while a tap was pending: it supersedes the held turn.
-      firstTapPending = false;
-      firstTapAt = 0;
-    } else if ((now - firstTapAt) > DOUBLE_TAP_WINDOW_MS) {
-      // A fast second tap can be swallowed by a slow E-ink render: main.cpp
-      // polls GT911 only once per loop(), so a complete press+release between
-      // two polls never sets touchReleasedEvent and the app sees only one tap.
-      // The GT911 INT edge latched by interrupt still proves a second contact
-      // arrived inside the window; use it to cancel the turn and select the
-      // sentence at the first tap's position.
-      const unsigned long lastInt = gpio.lastTouchIntMs();
-      const unsigned long sinceFirst = lastInt - firstTapAt;  // unsigned wrap-safe
-      if (lastInt > firstTapAt && sinceFirst >= 100 && sinceFirst <= DOUBLE_TAP_WINDOW_MS + 100) {
-        firstTapPending = false;
-        firstTapAt = 0;
-        touch.prev = touch.next = false;
-        startClipSelection(firstTapX, firstTapY, ClipSelectionActivity::Mode::Clip,
-                           ClipSelectionActivity::Intent::Sentence);
-        return;
-      }
-      // Window elapsed with no second tap -> release the held page turn.
-      touch.prev = firstTapDirection < 0;
-      touch.next = firstTapDirection > 0;
-      firstTapPending = false;
-      firstTapAt = 0;
-    }
-  }
+  // A screen tap turns the page immediately: no double-tap window competes with
+  // page turning. Word/sentence selection is entered only through long press
+  // (handled below), which calls suppressTouchContact() so the held finger
+  // cannot also trigger a tap turn. Inside the selection screen the user can
+  // drag to extend the range; once it covers more than one word, the action
+  // window switches from word lookup to sentence actions.
 
   if (showBookmarkMessage && (millis() - bookmarkMessageTime) >= ReaderUtils::BOOKMARK_MESSAGE_DURATION_MS) {
     showBookmarkMessage = false;
@@ -924,9 +869,8 @@ void EpubReaderActivity::loop() {
   if (!atEndOfBook && SETTINGS.touchReaderControls && mappedInput.wasScreenLongPress(selectionX, selectionY)) {
     automaticPageTurnActive = false;
     pendingManualTurn = 0;
-    firstTapPending = false;
-    firstTapAt = 0;
     // Long press selects the single word at the touch-down point for lookup.
+    // Dragging inside ClipSelectionActivity extends the range to a sentence.
     startClipSelection(selectionX, selectionY, ClipSelectionActivity::Mode::Lookup,
                        ClipSelectionActivity::Intent::Word);
     return;
@@ -1832,9 +1776,6 @@ std::optional<uint32_t> EpubReaderActivity::nextLoopWakeDelayMs(const uint32_t n
   if (showDictionaryMessage) next.after(dictionaryMessageTime, ReaderUtils::BOOKMARK_MESSAGE_DURATION_MS);
   if (showClippingMessage) next.after(clippingMessageTime, ReaderUtils::BOOKMARK_MESSAGE_DURATION_MS);
   if (pendingManualTurn != 0) next.after(lastPageTurnTime, 200);
-  // Wake exactly when the single-tap window closes so the held page turn fires
-  // promptly if no second tap arrived.
-  if (firstTapPending) next.after(firstTapAt, DOUBLE_TAP_WINDOW_MS);
   if (canQueueNextPagePrefetch()) next.after(pageReadyAt, PREFETCH_IDLE_MS);
   return next.delayMs();
 }
