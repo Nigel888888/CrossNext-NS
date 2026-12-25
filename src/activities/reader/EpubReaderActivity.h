@@ -97,24 +97,20 @@ class EpubReaderActivity final : public ReaderActivity {
   unsigned long pageTurnDuration = 0UL;
   int8_t pendingManualTurn = 0;
   bool pendingManualTurnTouch = false;
-  // Screen double-tap -> word selection (Translate / Define). The first tap is
-  // held briefly so a second tap can cancel the page turn instead of turning.
+  // Screen double-tap -> sentence selection (Clip / AI explain). The first tap
+  // is held briefly so a second tap can cancel the page turn instead of turning.
   unsigned long firstTapAt = 0UL;
   int firstTapX = 0;
   int firstTapY = 0;
   bool firstTapPending = false;
   int8_t firstTapDirection = 0;
-  // v38: widened for the e-ink reader. 350ms / 48px made a second tap easy to
-  // miss (slow E-ink repaint between taps, single-hand grip drift), so the
-  // double-tap-to-lookup often degraded into a page turn.
-  static constexpr unsigned long DOUBLE_TAP_WINDOW_MS = 550;
-  // v38 "second tap wins": the page turn is only released once the timeout
-  // frame actually runs. If an E-ink repaint stalled the loop, firstTapPending
-  // can still be alive while wall-clock time has passed WINDOW_MS. Accept a
-  // nearby second tap up to this ceiling so it still cancels the turn instead
-  // of being misread as a fresh first tap (which used to turn the page).
-  static constexpr unsigned long DOUBLE_TAP_MAX_MS = 1400;
-  static constexpr int DOUBLE_TAP_SLOP_PX = 80;
+  // Accepting a nearby second tap and releasing the held page turn MUST share
+  // the same deadline. v38 widened only the second-tap ceiling (1400ms) while
+  // the release timeout stayed at 550ms, so on a slow E-ink frame the turn
+  // fired before the second tap arrived. 900ms / 100px balances a reliable
+  // double tap against single-tap page-turn latency.
+  static constexpr unsigned long DOUBLE_TAP_WINDOW_MS = 900;
+  static constexpr int DOUBLE_TAP_SLOP_PX = 100;
   bool pendingPercentJump = false;
   float pendingSpineProgress = 0.0f;
   bool pendingScreenshot = false;
