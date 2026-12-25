@@ -823,28 +823,26 @@ void EpubReaderActivity::loop() {
   auto touch =
       ReaderUtils::detectTouchPageTurn(renderer, mappedInput, ReaderUtils::isRtlBookLanguage(epub->getLanguage()));
 
-  // Screen double-tap -> word actions (Translate / Define). A screen tap that
-  // would turn the page is held for a short window: a second nearby tap cancels
-  // the turn and opens word selection at that point. Physical/button turns and
-  // swipes are untouched.
+  // Screen double-tap -> sentence selection (Clip / AI explain). Long-press
+  // handles single-word lookup instead: a word is a small target, so holding
+  // on it is more reliable, while any tap inside a sentence can select it.
+  // A screen tap that would turn the page is held for DOUBLE_TAP_WINDOW_MS;
+  // a second nearby tap cancels the turn and opens sentence selection there.
+  // Physical/button turns and swipes are untouched.
   if (!atEndOfBook && SETTINGS.touchReaderControls && touch.tapped) {
     const unsigned long now = millis();
     const bool nearby = firstTapPending && std::abs(touch.tapX - firstTapX) <= DOUBLE_TAP_SLOP_PX &&
                         std::abs(touch.tapY - firstTapY) <= DOUBLE_TAP_SLOP_PX;
-    // v38 "second tap wins": accept the second tap whenever the first is still
-    // pending and the release edge is nearby, up to DOUBLE_TAP_MAX_MS. The old
-    // hard WINDOW_MS check rejected a legitimate second tap if an E-ink repaint
-    // delayed the loop past the window while the turn was still held — the tap
-    // then restarted the window and the held turn fired, reading as a page turn
-    // instead of a lookup. The pending flag itself is the authority: the
-    // timeout branch below is the only place that releases it.
-    if (nearby && (now - firstTapAt) <= DOUBLE_TAP_MAX_MS) {
-      // Double tap: cancel the pending page turn and select the word.
+    // Both acceptance and the release timeout below use DOUBLE_TAP_WINDOW_MS.
+    // v38 widened only this branch to 1400ms while the release stayed at 550ms,
+    // so a slow E-ink frame could turn the page before the second tap arrived.
+    if (nearby && (now - firstTapAt) <= DOUBLE_TAP_WINDOW_MS) {
+      // Double tap: cancel the pending page turn and select the sentence.
       firstTapPending = false;
       firstTapAt = 0;
       touch.prev = touch.next = false;
-      startClipSelection(touch.tapX, touch.tapY, ClipSelectionActivity::Mode::Lookup,
-                         ClipSelectionActivity::Intent::Word);
+      startClipSelection(touch.tapX, touch.tapY, ClipSelectionActivity::Mode::Clip,
+                         ClipSelectionActivity::Intent::Sentence);
       return;
     }
     // Start (or restart) the single-tap window; hold the turn until it expires.
@@ -912,9 +910,9 @@ void EpubReaderActivity::loop() {
     pendingManualTurn = 0;
     firstTapPending = false;
     firstTapAt = 0;
-    // Long press selects the whole sentence and offers Save quote / AI explain.
-    startClipSelection(selectionX, selectionY, ClipSelectionActivity::Mode::Clip,
-                       ClipSelectionActivity::Intent::Sentence);
+    // Long press selects the single word at the touch-down point for lookup.
+    startClipSelection(selectionX, selectionY, ClipSelectionActivity::Mode::Lookup,
+                       ClipSelectionActivity::Intent::Word);
     return;
   }
 
