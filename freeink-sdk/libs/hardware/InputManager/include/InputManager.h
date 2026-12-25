@@ -194,6 +194,10 @@ class InputManager {
   // of wasAnyPressed/Released) for resetting idle/sleep timers and restoring
   // CPU frequency. False on non-touch boards.
   bool wasTouchActivity() const;
+  // Wall-clock timestamp (millis) of the latest GT911 INT edge, captured by an
+  // interrupt so a fast second tap is still observable even when a slow E-ink
+  // render blocks the main loop between two GT911 polls. 0 on non-GT911 boards.
+  unsigned long lastTouchIntMs() const;
   // True on the press edge of the GT911 capacitive home key (controllers
   // without one never report it). Cleared each #update().
   bool wasHomeKeyPressed() const;
@@ -317,6 +321,8 @@ class InputManager {
   uint32_t _asyncPollMs = 15;
   static void asyncTaskTrampoline(void* self);
   void asyncPoll();
+  static volatile unsigned long gt911LastIntMs;
+  static void gt911TouchInterrupt();
 
   int getButtonFromADC(int adcValue, const int ranges[], int numButtons);
   bool isDigitalPressed(int8_t pin) const;
