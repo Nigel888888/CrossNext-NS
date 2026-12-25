@@ -17,8 +17,9 @@
 class ClipSelectionActivity final : public Activity {
  public:
   enum class Mode : uint8_t { Clip, Lookup };
-  // How the selection was opened. Long-press opens a whole sentence (save quote
-  // / AI explain); double-tap opens a single word (translate / define).
+  // How the selection was opened. Long-press opens a single word (translate /
+  // define); dragging the range past one word switches the action window to
+  // sentence actions (save quote / AI explain).
   enum class Intent : uint8_t { Auto, Sentence, Word };
 
   ClipSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
@@ -118,6 +119,13 @@ class ClipSelectionActivity final : public Activity {
   int touchDragStartY = 0;
   int touchDragPageEndIndex = -1;
   unsigned long touchDragPageEndHeldSince = 0;
+  // A press on the text body while a range is already active arms a drag that
+  // re-anchors at that word only once the finger actually moves; a short tap
+  // there keeps the existing tap-to-cancel behavior.
+  bool pendingDragArmed = false;
+  int pendingDragWord = -1;
+  int pendingDragStartX = 0;
+  int pendingDragStartY = 0;
   int lastRenderedSelected = -1;
   int lastRenderedRangeStart = -1;
   int lastRenderedPageOffset = -1;
