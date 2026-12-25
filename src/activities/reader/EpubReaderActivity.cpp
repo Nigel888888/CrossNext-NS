@@ -859,6 +859,22 @@ void EpubReaderActivity::loop() {
       firstTapPending = false;
       firstTapAt = 0;
     } else if ((now - firstTapAt) > DOUBLE_TAP_WINDOW_MS) {
+      // A fast second tap can be swallowed by a slow E-ink render: main.cpp
+      // polls GT911 only once per loop(), so a complete press+release between
+      // two polls never sets touchReleasedEvent and the app sees only one tap.
+      // The GT911 INT edge latched by interrupt still proves a second contact
+      // arrived inside the window; use it to cancel the turn and select the
+      // sentence at the first tap's position.
+      const unsigned long lastInt = gpio.lastTouchIntMs();
+      const unsigned long sinceFirst = lastInt - firstTapAt;  // unsigned wrap-safe
+      if (lastInt > firstTapAt && sinceFirst >= 100 && sinceFirst <= DOUBLE_TAP_WINDOW_MS + 100) {
+        firstTapPending = false;
+        firstTapAt = 0;
+        touch.prev = touch.next = false;
+        startClipSelection(firstTapX, firstTapY, ClipSelectionActivity::Mode::Clip,
+                           ClipSelectionActivity::Intent::Sentence);
+        return;
+      }
       // Window elapsed with no second tap -> release the held page turn.
       touch.prev = firstTapDirection < 0;
       touch.next = firstTapDirection > 0;
