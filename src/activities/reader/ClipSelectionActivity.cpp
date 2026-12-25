@@ -83,9 +83,8 @@ void ClipSelectionActivity::onEnter() {
     }
     selected = rangeStart = hit;
     ignoreInitialTouch = true;
-    // Long-press opens a whole-sentence selection: grow around the tapped word
-    // to the sentence boundaries (period / paragraph), without cutting the
-    // sentence short. Double-tap keeps the single word for Translate / Define.
+    // Sentence-intent entries expand to the sentence boundaries; long-press
+    // word lookup keeps the single word and lets the user drag to extend it.
     if (intent == Intent::Sentence) expandToSentence();
   }
   requestUpdate();
@@ -381,9 +380,11 @@ bool ClipSelectionActivity::buildSelectedText(const int first, const int last, s
 }
 
 int ClipSelectionActivity::selectionActionCount() const {
-  // Explicit intents from the reader gestures take priority over the geometric
-  // guess so long-press always offers sentence actions and double-tap always
-  // offers word actions.
+  // Long press opens a single-word lookup, but dragging the selection past one
+  // word switches the action window to sentence actions (Save quote / AI
+  // explain) instead of word actions (Translate / Define). A range spanning
+  // more than one word therefore overrides Intent::Word.
+  if (rangeStart >= 0 && std::abs(selected - rangeStart) > 0) return 1;
   if (intent == Intent::Sentence) return 1;
   if (intent == Intent::Word) return 2;
   if (rangeStart < 0) return 2;
@@ -560,6 +561,33 @@ void ClipSelectionActivity::loop() {
     if (!mappedInput.isScreenTouchHeld(touchX, touchY)) ignoreInitialTouch = false;
     return;
   }
+  // A press on the text body with an active range arms a drag: only once the
+  // finger moves past the slop does it re-anchor the range at that word and
+  // begin extending. A short tap without movement falls through to the normal
+  // tap handler (action bar / handle / tap-outside-cancels).
+  if (pendingDragArmed) {
+    if (mappedInput.isScreenTouchHeld(touchX, touchY)) {
+      const int deltaX = touchX - pendingDragStartX;
+      const int deltaY = touchY - pendingDragStartY;
+      if (pendingDragWord >= 0 &&
+          (deltaX >= TOUCH_DRAG_MOVEMENT_PX || deltaX <= -TOUCH_DRAG_MOVEMENT_PX ||
+           deltaY >= TOUCH_DRAG_MOVEMENT_PX || deltaY <= -TOUCH_DRAG_MOVEMENT_PX)) {
+        const WordBox& anchor = words[pendingDragWord];
+        selected = rangeStart = pendingDragWord;
+        dragOffsetX = anchor.x + anchor.width / 2 - pendingDragStartX;
+        dragOffsetY = anchor.y + textOffset() + anchor.height / 2 - pendingDragStartY;
+        touchDragSelecting = true;
+        touchDragHasMoved = true;
+        touchDragStartX = pendingDragStartX;
+        touchDragStartY = pendingDragStartY;
+        touchDragPageEndIndex = -1;
+        pendingDragArmed = false;
+        requestUpdate();
+      }
+      return;
+    }
+    pendingDragArmed = false;
+  }
   if (!touchDragSelecting && mappedInput.wasScreenTapped(touchX, touchY)) {
     if (rangeStart >= 0) {
       const int action = selectionGeometry::actionAt(actionRect(), UITheme::getInstance().getMetrics().menuSpacing,
@@ -629,12 +657,15 @@ void ClipSelectionActivity::loop() {
         return;
       const int first = std::min(rangeStart, selected);
       const int last = std::max(rangeStart, selected);
+      constexpr int HANDLE_TOUCH_SLOP_PX = 8;
       for (int endpoint = 0; endpoint < 2; ++endpoint) {
         const int index = endpoint == 0 ? first : last;
         if (words[index].pageOffset != currentPageOffset) continue;
         const Rect handle = handleRect(index, endpoint == 0);
-        if (touchX < handle.x || touchX >= handle.x + handle.width || touchY < handle.y ||
-            touchY >= handle.y + handle.height)
+        if (touchX < handle.x - HANDLE_TOUCH_SLOP_PX ||
+            touchX >= handle.x + handle.width + HANDLE_TOUCH_SLOP_PX ||
+            touchY < handle.y - HANDLE_TOUCH_SLOP_PX ||
+            touchY >= handle.y + handle.height + HANDLE_TOUCH_SLOP_PX)
           continue;
         selected = index;
         rangeStart = endpoint == 0 ? last : first;
@@ -646,6 +677,13 @@ void ClipSelectionActivity::loop() {
         touchDragStartY = touchY;
         touchDragPageEndIndex = -1;
         return;
+      }
+      const int hit = wordAt(touchX, touchY);
+      if (hit >= 0) {
+        pendingDragWord = hit;
+        pendingDragStartX = touchX;
+        pendingDragStartY = touchY;
+        pendingDragArmed = true;
       }
       return;
     }
